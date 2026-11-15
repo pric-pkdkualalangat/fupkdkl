@@ -2,10 +2,13 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   useFormularyData,
+} from './useFormularyData';
+import {
+  clearFormularyStore,
+  seedFormularyStore,
   DEFAULT_DATA_URL,
   DEFAULT_VERSION_URL,
-} from './useFormularyData';
-import { clearDB, saveMedications, getAllMedications, getStoredVersion } from '../services/db';
+} from '../services/formularyStore';
 import { Medication } from '../types/formulary';
 
 const mockMed: Medication = {
@@ -29,7 +32,7 @@ const mockMed: Medication = {
 
 describe('useFormularyData hook', () => {
   beforeEach(async () => {
-    await clearDB();
+    await clearFormularyStore();
     vi.restoreAllMocks();
   });
 
@@ -44,7 +47,7 @@ describe('useFormularyData hook', () => {
   });
 
   it('loads medications from IndexedDB when present', async () => {
-    await saveMedications([mockMed]);
+    await seedFormularyStore([mockMed]);
 
     const { result } = renderHook(() =>
       useFormularyData({ enableSentinel: false })
@@ -80,11 +83,6 @@ describe('useFormularyData hook', () => {
     expect(result.current.isInitialLoadRequired).toBe(false);
     expect(result.current.medications).toHaveLength(1);
     expect(result.current.medications[0].name).toBe('Paracetamol 500mg');
-
-    const dbMeds = await getAllMedications();
-    expect(dbMeds).toHaveLength(1);
-    const dbVer = await getStoredVersion();
-    expect(dbVer).not.toBeNull();
   });
 
   it('sets isInitialLoadRequired when DB is empty and network fetch fails', async () => {
@@ -133,7 +131,7 @@ describe('useFormularyData hook', () => {
   });
 
   it('handles data update dismissal and success toast dismissal', async () => {
-    await saveMedications([mockMed]);
+    await seedFormularyStore([mockMed]);
 
     const { result } = renderHook(() =>
       useFormularyData({ enableSentinel: false })
@@ -169,7 +167,7 @@ describe('useFormularyData hook', () => {
       } as Response);
     });
 
-    await saveMedications([mockMed]);
+    await seedFormularyStore([mockMed]);
 
     const { result } = renderHook(() =>
       useFormularyData({ enableSentinel: false })
@@ -203,7 +201,7 @@ describe('useFormularyData hook', () => {
       } as Response);
     });
 
-    await saveMedications([mockMed]);
+    await seedFormularyStore([mockMed]);
 
     const { result } = renderHook(() =>
       useFormularyData({ enableSentinel: true })
@@ -211,9 +209,10 @@ describe('useFormularyData hook', () => {
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    // Trigger focus event
+    // Trigger focus & online events
     act(() => {
       window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
     });
 
     await waitFor(() => {
@@ -238,9 +237,7 @@ describe('useFormularyData hook', () => {
       } as Response);
     });
 
-    const { result } = renderHook(() =>
-      useFormularyData()
-    );
+    const { result } = renderHook(() => useFormularyData());
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.medications).toHaveLength(1);
@@ -262,12 +259,12 @@ describe('useFormularyData hook', () => {
     });
 
     // 3. Trigger manual/background refresh
-    let checkResult: any;
+    let checkResult: { hasUpdate: boolean } | undefined;
     await act(async () => {
       checkResult = await result.current.refreshData();
     });
 
-    expect(checkResult.hasUpdate).toBe(true);
+    expect(checkResult?.hasUpdate).toBe(true);
     expect(result.current.isDataUpdateAvailable).toBe(true);
     expect(result.current.pendingVersion).toBe('1787036814');
 
@@ -278,8 +275,98 @@ describe('useFormularyData hook', () => {
 
     expect(result.current.isDataUpdateAvailable).toBe(false);
     expect(result.current.medications).toHaveLength(2);
-    const dbVer = await getStoredVersion();
-    expect(dbVer?.version).toBe('1787036814');
+    expect(result.current.versionInfo?.version).toBe('1787036814');
+  });
+
+  it('keeps prompt open with isStaleCdn and suppresses toast when CDN serves cached CSV, then succeeds on retry', async () => {
+    let remoteVersion = '1787036813';
+    let serveUpdatedCsv = false;
+
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('gid=411569782')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'text/csv' }),
+          text: async () => `data_version,${remoteVersion}`,
+        } as Response);
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'text/csv' }),
+        text: async () =>
+          serveUpdatedCsv
+            ? 'Generic Name\n"Paracetamol 500mg"\n"Ibuprofen 200mg"'
+            : 'Generic Name\n"Paracetamol 500mg"',
+      } as Response);
+    });
+
+    const { result } = renderHook(() => useFormularyData());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    remoteVersion = '1787036814';
+    await act(async () => {
+      await result.current.refreshData();
+    });
+    expect(result.current.isDataUpdateAvailable).toBe(true);
+
+    // First attempt hits stale CDN response
+    await act(async () => {
+      await result.current.applyDataUpdate();
+    });
+    expect(result.current.isDataUpdateAvailable).toBe(true);
+    expect(result.current.isStaleCdn).toBe(true);
+    expect(result.current.isSuccessToastVisible).toBe(false);
+    expect(result.current.versionInfo?.version).toBe('1787036813');
+
+    // Second attempt once CDN refreshes succeeds
+    serveUpdatedCsv = true;
+    await act(async () => {
+      await result.current.applyDataUpdate();
+    });
+    expect(result.current.isDataUpdateAvailable).toBe(false);
+    expect(result.current.isStaleCdn).toBe(false);
+    expect(result.current.isSuccessToastVisible).toBe(true);
+    expect(result.current.medications).toHaveLength(2);
+    expect(result.current.versionInfo?.version).toBe('1787036814');
+  });
+
+  it('does not recreate polling interval across updates and cleans up toast timer on unmount', async () => {
+    await seedFormularyStore([mockMed], { version: '1787036813', lastChecked: 1000 });
+    const setIntervalSpy = vi.spyOn(window, 'setInterval');
+    const clearTimeoutSpy = vi.spyOn(window, 'clearTimeout');
+
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('gid=411569782')) {
+        return Promise.resolve(
+          new Response('data_version,1787036814', {
+            status: 200,
+            headers: { 'content-type': 'text/csv' },
+          })
+        );
+      }
+      return Promise.resolve(
+        new Response('Generic Name\n"Paracetamol 500mg"\n"Ibuprofen 200mg"', {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        })
+      );
+    });
+
+    const { result, unmount } = renderHook(() =>
+      useFormularyData({ enableSentinel: true })
+    );
+    await waitFor(() => expect(result.current.isDataUpdateAvailable).toBe(true));
+
+    const intervalsBeforeUpdate = setIntervalSpy.mock.calls.length;
+    await act(async () => {
+      await result.current.applyDataUpdate();
+    });
+
+    expect(setIntervalSpy).toHaveBeenCalledTimes(intervalsBeforeUpdate);
+    expect(result.current.isSuccessToastVisible).toBe(true);
+
+    unmount();
+    expect(clearTimeoutSpy).toHaveBeenCalled();
   });
 });
 

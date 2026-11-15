@@ -347,7 +347,7 @@ export function createFormularyStore(
   const {
     versionUrl = DEFAULT_VERSION_URL,
     dataUrl = DEFAULT_DATA_URL,
-    fetchFn = globalThis.fetch.bind(globalThis),
+    fetchFn = (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init),
     isOnline = () => navigator.onLine,
   } = options;
 

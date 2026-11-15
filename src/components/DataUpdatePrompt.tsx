@@ -4,6 +4,7 @@ import { Database, RefreshCw, X } from 'lucide-react';
 export interface DataUpdatePromptProps {
   isVisible: boolean;
   version: string | null;
+  isStaleCdn?: boolean;
   onUpdate: () => Promise<void>;
   onDismiss: () => void;
 }
@@ -11,6 +12,7 @@ export interface DataUpdatePromptProps {
 export function DataUpdatePrompt({
   isVisible,
   version,
+  isStaleCdn = false,
   onUpdate,
   onDismiss,
 }: DataUpdatePromptProps) {
@@ -45,6 +47,11 @@ export function DataUpdatePrompt({
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               New medication data {version ? `(v${version})` : ''} is ready. Tap to download latest formulary changes.
             </p>
+            {isStaleCdn && (
+              <p className="mt-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                Server returned cached formulary data. Please wait a moment and tap Retry Update.
+              </p>
+            )}
           </div>
         </div>
 
@@ -73,7 +80,11 @@ export function DataUpdatePrompt({
           className="flex items-center gap-1.5 px-4 py-1.5 bg-brand-500 hover:bg-brand-400 text-slate-950 font-bold text-xs rounded-xl shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`size-3.5 ${isUpdating ? 'animate-spin' : ''}`} />
-          {isUpdating ? 'Updating Data...' : 'Update Data Now'}
+          {isUpdating
+            ? 'Updating Data...'
+            : isStaleCdn
+              ? 'Retry Update'
+              : 'Update Data Now'}
         </button>
       </div>
     </div>

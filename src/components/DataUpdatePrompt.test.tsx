@@ -69,4 +69,23 @@ describe('DataUpdatePrompt component', () => {
     fireEvent.click(closeBtn);
     expect(handleDismiss).toHaveBeenCalledTimes(2);
   });
+
+  it('displays inline retry notice when CDN serves stale cached formulary data', () => {
+    render(
+      <DataUpdatePrompt
+        isVisible={true}
+        version="1785409095"
+        isStaleCdn={true}
+        onUpdate={async () => {}}
+        onDismiss={() => {}}
+      />
+    );
+
+    expect(
+      screen.getByText(/cached formulary data/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Retry Update/i })
+    ).toBeInTheDocument();
+  });
 });

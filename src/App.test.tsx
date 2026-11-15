@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import App from './App';
-import { clearDB, saveMedications } from './services/db';
+import { clearFormularyStore, seedFormularyStore } from './services/formularyStore';
 import { Medication } from './types/formulary';
 
 const mockMeds: Medication[] = [
@@ -57,14 +57,14 @@ vi.mock('@tanstack/react-virtual', () => ({
 
 describe('Formulari App integration', () => {
   beforeEach(async () => {
-    await clearDB();
+    await clearFormularyStore();
     localStorage.clear();
     localStorage.setItem('fupkdkl_tour_completed', 'true');
     vi.restoreAllMocks();
   });
 
   it('renders application title, handles disclaimer acceptance, search, filter, and theme toggle', async () => {
-    await saveMedications(mockMeds);
+    await seedFormularyStore(mockMeds);
 
     render(<App />);
 
@@ -119,7 +119,7 @@ describe('Formulari App integration', () => {
   });
 
   it('renders Footer as a sibling to main (not inside it)', async () => {
-    await saveMedications(mockMeds);
+    await seedFormularyStore(mockMeds);
     const { container } = render(<App />);
     
     // Accept disclaimer to render the main app
@@ -141,7 +141,7 @@ describe('Formulari App integration', () => {
   });
 
   it('displays tour invite banner on first launch and starts tour when accepted', async () => {
-    await saveMedications(mockMeds);
+    await seedFormularyStore(mockMeds);
     localStorage.removeItem('fupkdkl_tour_completed');
     render(<App />);
 
@@ -183,7 +183,7 @@ describe('Formulari App integration', () => {
   });
 
   it('navigates to /intro via settings dialog guide button and back to / via Launch App', async () => {
-    await saveMedications(mockMeds);
+    await seedFormularyStore(mockMeds);
     render(<App />);
 
     const acceptBtn = await screen.findByRole('button', {
@@ -211,7 +211,7 @@ describe('Formulari App integration', () => {
   });
 
   it('renders National Antibiotic Guideline Section C link in header', async () => {
-    await saveMedications(mockMeds);
+    await seedFormularyStore(mockMeds);
     render(<App />);
 
     const acceptBtn = await screen.findByRole('button', {
@@ -227,5 +227,78 @@ describe('Formulari App integration', () => {
       'href',
       'https://sites.google.com/moh.gov.my/nag/contents/section-c-clinical-pathways-in-primary-care?authuser=0'
     );
+  });
+
+  it('keeps DataUpdatePrompt open with inline retry notice on stale CDN, then updates on retry', async () => {
+    const staleCsv = `Generic Name,MAL Registration / Brand Names,MDC Code,Clinical Indications,Quota Control
+"Amlodipine Besilate 5mg","MAL19984123A (Norvasc)","MDC00123","Hypertension","No"`;
+    const freshCsv = `Generic Name,MAL Registration / Brand Names,MDC Code,Clinical Indications,Quota Control
+"Amlodipine Besilate 5mg","MAL19984123A (Norvasc)","MDC00123","Hypertension","No"
+"Metformin 500mg","MAL19910457A","MDC00200","Diabetes","No"`;
+
+    await seedFormularyStore(
+      [
+        {
+          ...mockMeds[0],
+          id: 'med-mdc00123-amlodipine-besilate-5mg',
+          fukkmSystemGroup: '',
+          neml: '',
+          methodOfPurchase: '',
+          prescriberCategory: '',
+          prescribingRestrictions: '',
+          dosage: '',
+          adverseReaction: '',
+          contraindications: '',
+          interactions: '',
+          precautions: '',
+        },
+      ],
+      { version: '1785409094', lastChecked: 1000 }
+    );
+
+    let serveFresh = false;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      const target = String(url);
+      if (target.includes('gid=411569782')) {
+        return Promise.resolve(
+          new Response('data_version,1785409095', {
+            status: 200,
+            headers: { 'content-type': 'text/csv' },
+          })
+        );
+      }
+      return Promise.resolve(
+        new Response(serveFresh ? freshCsv : staleCsv, {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        })
+      );
+    });
+
+    render(<App />);
+
+    const acceptBtn = await screen.findByRole('button', {
+      name: /I Understand & Agree/i,
+    });
+    fireEvent.click(acceptBtn);
+
+    const updateBtn = await screen.findByRole('button', {
+      name: /Update Data Now/i,
+    });
+    fireEvent.click(updateBtn);
+
+    expect(
+      await screen.findByText(/cached formulary data/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Formulary Updated/i)).not.toBeInTheDocument();
+
+    serveFresh = true;
+    const retryBtn = screen.getByRole('button', { name: /Retry Update/i });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/cached formulary data/i)).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Metformin 500mg')).toBeInTheDocument();
   });
 });

@@ -1,16 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Medication, VersionInfo } from '../types/formulary';
-import {
-  getAllMedications,
-  getStoredVersion,
-} from '../services/db';
-import { FormularySync } from '../services/formularySync';
-
-export const DEFAULT_VERSION_URL =
-  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTFA9lhUhdSk7L_t0XnGtGzrIMw1g9EXrNjmRfaBaQ8naqAy7ua8r_lpeth-LPQQS2pOMlKKSbvYQuB/pub?gid=411569782&single=true&output=csv';
-
-export const DEFAULT_DATA_URL =
-  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTFA9lhUhdSk7L_t0XnGtGzrIMw1g9EXrNjmRfaBaQ8naqAy7ua8r_lpeth-LPQQS2pOMlKKSbvYQuB/pub?gid=1786132140&single=true&output=csv';
+import { createFormularyStore } from '../services/formularyStore';
 
 export interface UseFormularyDataOptions {
   versionUrl?: string;
@@ -18,15 +8,15 @@ export interface UseFormularyDataOptions {
   enableSentinel?: boolean;
 }
 
-export function useFormularyData(options: UseFormularyDataOptions = {}) {
-  const {
-    versionUrl = DEFAULT_VERSION_URL,
-    dataUrl = DEFAULT_DATA_URL,
-    enableSentinel = true,
-  } = options;
+const POLL_INTERVAL_MS = 15 * 60 * 1000;
+const TOAST_DURATION_MS = 3500;
 
-  const syncService = useMemo(
-    () => new FormularySync(versionUrl, dataUrl),
+/** Thin React lifecycle bridge over Medication Reference Store. */
+export function useFormularyData(options: UseFormularyDataOptions = {}) {
+  const { versionUrl, dataUrl, enableSentinel = true } = options;
+
+  const store = useMemo(
+    () => createFormularyStore({ versionUrl, dataUrl }),
     [versionUrl, dataUrl]
   );
 
@@ -36,156 +26,106 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
   const [isInitialLoadRequired, setIsInitialLoadRequired] = useState<boolean>(false);
   const [isDataUpdateAvailable, setIsDataUpdateAvailable] = useState<boolean>(false);
   const [pendingVersion, setPendingVersion] = useState<string | null>(null);
+  const [isStaleCdn, setIsStaleCdn] = useState<boolean>(false);
   const [isSuccessToastVisible, setIsSuccessToastVisible] = useState<boolean>(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Fetch remote data and seed IndexedDB for the very first launch
-  const loadFromRemote = useCallback(async (): Promise<Medication[]> => {
-    let targetVer = '1';
-    try {
-      const versionResult = await syncService.checkUpdate(null);
-      if (versionResult.remoteVersion) {
-        targetVer = versionResult.remoteVersion;
-      }
-    } catch {
-      // Non-fatal fallback if version check fails during initial seed
+  const clearToastTimer = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
     }
+  }, []);
 
-    const { medications: remoteMeds, versionInfo: remoteVerInfo } =
-      await syncService.syncData(targetVer);
-    setVersionInfo(remoteVerInfo);
-    return remoteMeds;
-  }, [syncService]);
-
-  // Step 1: Fast local load from IndexedDB (<15ms); network-seed if empty
-  const initializeData = useCallback(async () => {
+  const loadBootData = useCallback(async () => {
     setIsLoading(true);
     setIsInitialLoadRequired(false);
     try {
-      const cachedMeds = await getAllMedications();
-      const version = await getStoredVersion();
-
-      if (cachedMeds && cachedMeds.length > 0) {
-        setMedications(cachedMeds);
-        setVersionInfo(version);
-        return;
+      const boot = await store.loadOnBoot();
+      if (boot.status === 'ready') {
+        setMedications(boot.medications);
+        setVersionInfo(boot.versionInfo);
+      } else {
+        setIsInitialLoadRequired(true);
       }
-
-      // DB is empty — first launch, must seed from remote
-      const remoteMeds = await loadFromRemote();
-      setMedications(remoteMeds);
-    } catch {
-      // Network unavailable or fetch failure — surface the "internet required" state
-      setIsInitialLoadRequired(true);
     } finally {
       setIsLoading(false);
     }
-  }, [loadFromRemote]);
+  }, [store]);
 
-  // Step 2: Background version sentinel check
-  const runVersionSentinel = useCallback(async (): Promise<{
-    hasUpdate: boolean;
-    isOffline: boolean;
-    error: boolean;
-  }> => {
+  const runVersionSentinel = useCallback(async () => {
     if (!enableSentinel) {
       return { hasUpdate: false, isOffline: false, error: false };
     }
-
-    if (!navigator.onLine) {
-      return { hasUpdate: false, isOffline: true, error: true };
+    const result = await store.checkForUpdate();
+    if (result.hasUpdate && result.remoteVersion) {
+      setPendingVersion(result.remoteVersion);
+      setIsStaleCdn(false);
+      setIsDataUpdateAvailable(true);
     }
+    return {
+      hasUpdate: result.hasUpdate,
+      isOffline: result.isOffline,
+      error: result.error,
+    };
+  }, [enableSentinel, store]);
 
-    try {
-      const localVer = versionInfo?.version ?? null;
-      const { hasUpdate, remoteVersion } = await syncService.checkUpdate(localVer);
-
-      if (hasUpdate && remoteVersion) {
-        setPendingVersion(remoteVersion);
-        setIsDataUpdateAvailable(true);
-        return { hasUpdate: true, isOffline: false, error: false };
-      }
-      return { hasUpdate: false, isOffline: false, error: false };
-    } catch {
-      return { hasUpdate: false, isOffline: false, error: true };
-    }
-  }, [enableSentinel, syncService, versionInfo]);
-
-  // Step 3: Prompt-First Data Update trigger (called when user taps "Update Data Now")
   const applyDataUpdate = useCallback(async () => {
-    let targetVersion = pendingVersion;
-    if (!targetVersion) {
-      try {
-        const check = await syncService.checkUpdate(versionInfo?.version ?? null);
-        targetVersion = check.remoteVersion;
-      } catch {
-        // Fallback
-      }
+    const result = await store.applyUpdate(pendingVersion);
+    if (result.status === 'stale-cdn') {
+      setIsStaleCdn(true);
+      return;
     }
-    targetVersion = targetVersion || versionInfo?.version || '1';
 
-    try {
-      const currentHash = versionInfo?.contentHash;
-      const { medications: updatedMeds, versionInfo: newVerInfo } =
-        await syncService.syncData(targetVersion, currentHash);
+    setMedications(result.medications);
+    setVersionInfo(result.versionInfo);
+    setIsStaleCdn(false);
+    setIsDataUpdateAvailable(false);
+    setIsSuccessToastVisible(true);
 
-      if (updatedMeds.length > 0) {
-        setMedications(updatedMeds);
-        setVersionInfo(newVerInfo);
-        setIsDataUpdateAvailable(false);
-        setIsSuccessToastVisible(true);
-
-        setTimeout(() => {
-          setIsSuccessToastVisible(false);
-        }, 3500);
-      }
-    } catch (err) {
-      console.error('Failed to apply data update:', err);
-      throw err;
-    }
-  }, [pendingVersion, syncService, versionInfo]);
-
-  // Retry triggered by the user from the InitialLoadScreen
-  const retryInitialLoad = useCallback(async () => {
-    setIsLoading(true);
-    setIsInitialLoadRequired(false);
-    try {
-      const remoteMeds = await loadFromRemote();
-      setMedications(remoteMeds);
-    } catch {
-      setIsInitialLoadRequired(true);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [loadFromRemote]);
+    clearToastTimer();
+    toastTimerRef.current = setTimeout(() => {
+      setIsSuccessToastVisible(false);
+      toastTimerRef.current = null;
+    }, TOAST_DURATION_MS);
+  }, [clearToastTimer, pendingVersion, store]);
 
   const dismissDataUpdatePrompt = useCallback(() => {
     setIsDataUpdateAvailable(false);
+    setIsStaleCdn(false);
   }, []);
 
   const dismissSuccessToast = useCallback(() => {
+    clearToastTimer();
     setIsSuccessToastVisible(false);
-  }, []);
+  }, [clearToastTimer]);
 
   useEffect(() => {
-    initializeData();
-  }, [initializeData]);
+    loadBootData();
+  }, [loadBootData]);
+
+  useEffect(() => clearToastTimer, [clearToastTimer]);
+
+  const hasMedications = medications.length > 0;
 
   useEffect(() => {
-    if (isLoading || medications.length === 0) return;
+    if (isLoading || !hasMedications) return;
 
     runVersionSentinel();
 
-    const interval = setInterval(runVersionSentinel, 15 * 60 * 1000);
-    const handleFocus = () => {
-      if (navigator.onLine) runVersionSentinel();
+    const interval = setInterval(runVersionSentinel, POLL_INTERVAL_MS);
+    const triggerCheck = () => {
+      runVersionSentinel();
     };
-    window.addEventListener('focus', handleFocus);
+    window.addEventListener('focus', triggerCheck);
+    window.addEventListener('online', triggerCheck);
 
     return () => {
       clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('focus', triggerCheck);
+      window.removeEventListener('online', triggerCheck);
     };
-  }, [isLoading, medications.length, runVersionSentinel]);
+  }, [isLoading, hasMedications, runVersionSentinel]);
 
   return {
     medications,
@@ -194,9 +134,10 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
     isInitialLoadRequired,
     isDataUpdateAvailable,
     pendingVersion,
+    isStaleCdn,
     isSuccessToastVisible,
     applyDataUpdate,
-    retryInitialLoad,
+    retryInitialLoad: loadBootData,
     dismissDataUpdatePrompt,
     dismissSuccessToast,
     refreshData: runVersionSentinel,
