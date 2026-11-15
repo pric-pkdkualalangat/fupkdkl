@@ -27,8 +27,10 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
   const [isDataUpdateAvailable, setIsDataUpdateAvailable] = useState<boolean>(false);
   const [pendingVersion, setPendingVersion] = useState<string | null>(null);
   const [isStaleCdn, setIsStaleCdn] = useState<boolean>(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [isSuccessToastVisible, setIsSuccessToastVisible] = useState<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingVersionRef = useRef<string | null>(null);
 
   const clearToastTimer = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -59,8 +61,13 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
     }
     const result = await store.checkForUpdate();
     if (result.hasUpdate && result.remoteVersion) {
+      const versionChanged = pendingVersionRef.current !== result.remoteVersion;
+      pendingVersionRef.current = result.remoteVersion;
       setPendingVersion(result.remoteVersion);
-      setIsStaleCdn(false);
+      if (versionChanged) {
+        setIsStaleCdn(false);
+      }
+      setUpdateError(null);
       setIsDataUpdateAvailable(true);
     }
     return {
@@ -71,9 +78,14 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
   }, [enableSentinel, store]);
 
   const applyDataUpdate = useCallback(async () => {
+    setUpdateError(null);
     const result = await store.applyUpdate(pendingVersion);
     if (result.status === 'stale-cdn') {
       setIsStaleCdn(true);
+      return;
+    }
+    if (result.status === 'error') {
+      setUpdateError(result.error);
       return;
     }
 
@@ -93,6 +105,7 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
   const dismissDataUpdatePrompt = useCallback(() => {
     setIsDataUpdateAvailable(false);
     setIsStaleCdn(false);
+    setUpdateError(null);
   }, []);
 
   const dismissSuccessToast = useCallback(() => {
@@ -114,16 +127,13 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
     runVersionSentinel();
 
     const interval = setInterval(runVersionSentinel, POLL_INTERVAL_MS);
-    const triggerCheck = () => {
-      runVersionSentinel();
-    };
-    window.addEventListener('focus', triggerCheck);
-    window.addEventListener('online', triggerCheck);
+    window.addEventListener('focus', runVersionSentinel);
+    window.addEventListener('online', runVersionSentinel);
 
     return () => {
       clearInterval(interval);
-      window.removeEventListener('focus', triggerCheck);
-      window.removeEventListener('online', triggerCheck);
+      window.removeEventListener('focus', runVersionSentinel);
+      window.removeEventListener('online', runVersionSentinel);
     };
   }, [isLoading, hasMedications, runVersionSentinel]);
 
@@ -135,6 +145,7 @@ export function useFormularyData(options: UseFormularyDataOptions = {}) {
     isDataUpdateAvailable,
     pendingVersion,
     isStaleCdn,
+    updateError,
     isSuccessToastVisible,
     applyDataUpdate,
     retryInitialLoad: loadBootData,

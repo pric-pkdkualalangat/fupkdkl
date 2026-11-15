@@ -88,4 +88,20 @@ describe('DataUpdatePrompt component', () => {
       screen.getByRole('button', { name: /Retry Update/i })
     ).toBeInTheDocument();
   });
+
+  it('displays inline error message when errorMessage is provided', () => {
+    render(
+      <DataUpdatePrompt
+        isVisible={true}
+        version="1785409095"
+        errorMessage="Failed to fetch remote CSV: Service Unavailable"
+        onUpdate={async () => {}}
+        onDismiss={() => {}}
+      />
+    );
+
+    expect(
+      screen.getByText(/Failed to fetch remote CSV/i)
+    ).toBeInTheDocument();
+  });
 });

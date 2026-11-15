@@ -318,6 +318,14 @@ describe('useFormularyData hook', () => {
     expect(result.current.isSuccessToastVisible).toBe(false);
     expect(result.current.versionInfo?.version).toBe('1787036813');
 
+    // Focus/background check for the SAME pending version preserves the stale-cdn retry notice
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current.isStaleCdn).toBe(true);
+    expect(result.current.isDataUpdateAvailable).toBe(true);
+
     // Second attempt once CDN refreshes succeeds
     serveUpdatedCsv = true;
     await act(async () => {

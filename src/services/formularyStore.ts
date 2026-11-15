@@ -53,7 +53,8 @@ export interface VersionCheckResult {
 
 export type ApplyUpdateResult =
   | { status: 'updated'; medications: Medication[]; versionInfo: VersionInfo }
-  | { status: 'stale-cdn'; remoteVersion: string };
+  | { status: 'stale-cdn'; remoteVersion: string }
+  | { status: 'error'; error: string };
 
 export interface MedicationReferenceStore {
   loadOnBoot(): Promise<ColdBootResult>;
@@ -103,6 +104,8 @@ async function commitAtomically(
 ): Promise<void> {
   const db = await getDB();
   const tx = db.transaction([STORE_MEDICATIONS, STORE_META], 'readwrite');
+  const donePromise = tx.done;
+  donePromise.catch(() => {});
   const medStore = tx.objectStore(STORE_MEDICATIONS);
   const metaStore = tx.objectStore(STORE_META);
   await medStore.clear();
@@ -114,7 +117,7 @@ async function commitAtomically(
   } else {
     await metaStore.delete(META_KEY_VERSION);
   }
-  await tx.done;
+  await donePromise;
 }
 
 /** Seeds IndexedDB directly with a test/bootstrap snapshot inside one atomic transaction. */
@@ -125,7 +128,7 @@ export async function seedFormularyStore(
   await commitAtomically(medications, versionInfo);
 }
 
-/** Clears all cached medications and version metadata from `formulary_db`. */
+/** Clears all stored medications and version metadata from Medication Reference Store. */
 export async function clearFormularyStore(): Promise<void> {
   const db = await getDB();
   const tx = db.transaction([STORE_MEDICATIONS, STORE_META], 'readwrite');
@@ -161,6 +164,8 @@ async function fetchCsvText(url: string, fetchFn: typeof fetch): Promise<string>
   return text;
 }
 
+const VERSION_KEYS = ['data_version', 'formulary_version', 'version'] as const;
+
 function extractVersionFromCSV(csvText: string): string | null {
   const trimmed = csvText.trim();
   if (!trimmed || trimmed.startsWith('<')) return null;
@@ -171,19 +176,22 @@ function extractVersionFromCSV(csvText: string): string | null {
   const firstRow = data[0].map((cell) => (cell ?? '').trim());
   const a1 = firstRow[0] ?? '';
   const b1 = firstRow[1] ?? '';
-  const isKnownKey = ['data_version', 'formulary_version', 'version'].includes(a1.toLowerCase());
+  const a1Lower = a1.toLowerCase();
 
-  if (isKnownKey && isValidVersionToken(b1)) return b1;
+  // Google Sheets `version` sheet puts `data_version` in A1 and the Apps Script timestamp in B1
+  if (a1Lower === 'data_version' && isValidVersionToken(b1)) return b1;
 
   if (data.length >= 2) {
     const colIndex = firstRow.findIndex((cell) =>
-      ['data_version', 'version', 'formulary_version'].includes(cell.toLowerCase())
+      VERSION_KEYS.includes(cell.toLowerCase() as (typeof VERSION_KEYS)[number])
     );
     const candidate = (data[1][colIndex >= 0 ? colIndex : 0] ?? '').trim();
     return isValidVersionToken(candidate) ? candidate : null;
   }
 
-  return !isKnownKey && isValidVersionToken(a1) ? a1 : null;
+  const isKnownKey = VERSION_KEYS.includes(a1Lower as (typeof VERSION_KEYS)[number]);
+  if (isKnownKey) return isValidVersionToken(b1) ? b1 : null;
+  return isValidVersionToken(a1) ? a1 : null;
 }
 
 function isValidVersionToken(token: string): boolean {
@@ -215,18 +223,10 @@ function isRemoteVersionNewer(
   const cleanRemote = remoteVer.trim();
   if (cleanLocal === cleanRemote) return false;
 
-  const numLocal = Number(cleanLocal);
-  const numRemote = Number(cleanRemote);
+  const numLocal = Number(cleanLocal.replace(/^v\.?/i, ''));
+  const numRemote = Number(cleanRemote.replace(/^v\.?/i, ''));
   if (!Number.isNaN(numLocal) && !Number.isNaN(numRemote)) {
     return numRemote > numLocal;
-  }
-
-  const strippedLocal = cleanLocal.replace(/^v\.?/i, '').trim();
-  const strippedRemote = cleanRemote.replace(/^v\.?/i, '').trim();
-  const numStrippedLocal = Number(strippedLocal);
-  const numStrippedRemote = Number(strippedRemote);
-  if (!Number.isNaN(numStrippedLocal) && !Number.isNaN(numStrippedRemote)) {
-    return numStrippedRemote > numStrippedLocal;
   }
 
   return cleanRemote.localeCompare(cleanLocal, undefined, { numeric: true }) > 0;
@@ -417,37 +417,41 @@ export function createFormularyStore(
     },
 
     async applyUpdate(pendingVersion?: string | null): Promise<ApplyUpdateResult> {
-      const snapshot = await readLocalSnapshot();
-      const targetVersion =
-        pendingVersion && pendingVersion.trim()
-          ? pendingVersion.trim()
-          : await resolveTargetVersion(snapshot.versionInfo?.version || '1');
+      try {
+        const snapshot = await readLocalSnapshot();
+        const targetVersion =
+          pendingVersion && pendingVersion.trim()
+            ? pendingVersion.trim()
+            : await resolveTargetVersion(snapshot.versionInfo?.version || '1');
 
-      const csvText = await fetchCsvText(dataUrl, fetchFn);
-      const medications = parseMedicationsCSV(csvText);
-      if (medications.length === 0) {
-        throw new Error('Parsed CSV returned 0 valid medication records');
-      }
+        const csvText = await fetchCsvText(dataUrl, fetchFn);
+        const medications = parseMedicationsCSV(csvText);
+        if (medications.length === 0) {
+          return { status: 'error', error: 'Parsed CSV returned 0 valid medication records' };
+        }
 
-      const newContentHash = computeMedicationsHash(medications);
-      const hasCommittedBaseline =
-        snapshot.medications.length > 0 &&
-        !isPlaceholderVersion(snapshot.versionInfo?.version);
+        const newContentHash = computeMedicationsHash(medications);
+        const hasCommittedBaseline =
+          snapshot.medications.length > 0 &&
+          !isPlaceholderVersion(snapshot.versionInfo?.version);
 
-      if (hasCommittedBaseline) {
-        const baselineHash = computeMedicationsHash(snapshot.medications);
-        if (newContentHash === baselineHash) {
+        if (hasCommittedBaseline && newContentHash === computeMedicationsHash(snapshot.medications)) {
           return { status: 'stale-cdn', remoteVersion: targetVersion };
         }
-      }
 
-      const versionInfo: VersionInfo = {
-        version: targetVersion,
-        contentHash: newContentHash,
-        lastChecked: Date.now(),
-      };
-      await commitAtomically(medications, versionInfo);
-      return { status: 'updated', medications, versionInfo };
+        const versionInfo: VersionInfo = {
+          version: targetVersion,
+          contentHash: newContentHash,
+          lastChecked: Date.now(),
+        };
+        await commitAtomically(medications, versionInfo);
+        return { status: 'updated', medications, versionInfo };
+      } catch (err) {
+        return {
+          status: 'error',
+          error: err instanceof Error ? err.message : 'Failed to apply formulary update',
+        };
+      }
     },
   };
 }

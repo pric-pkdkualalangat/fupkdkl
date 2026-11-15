@@ -145,12 +145,12 @@ describe('Medication Reference Store', () => {
       error: false,
     });
 
-    // Two-row fallback CSV format
+    // Two-row fallback CSV format (including non-version column B header text)
     const twoRowCheck = await createFormularyStore({
       versionUrl: 'https://example.test/version.csv',
       dataUrl: 'https://example.test/data.csv',
       isOnline: () => true,
-      fetchFn: async () => csvResponse('Timestamp,Version\n2026-11-15,1785414999'),
+      fetchFn: async () => csvResponse('Version,Timestamp\n1785414999,2026-11-15'),
     }).checkForUpdate();
     expect(twoRowCheck).toEqual({
       hasUpdate: true,
@@ -352,7 +352,7 @@ describe('Medication Reference Store', () => {
     expect(placeholderCommit.versionInfo.version).toBe('1785409094');
     expect(placeholderCommit.medications[0].malBrands).toBe('N/A');
 
-    // Failing remote responses throw and preserve IndexedDB state
+    // Failing remote responses return structured error and preserve IndexedDB state
     const badResponses = [
       new Response('Bad Request', { status: 400, statusText: 'Bad Request' }),
       csvResponse('<html>Blocked</html>', 'text/html'),
@@ -361,14 +361,13 @@ describe('Medication Reference Store', () => {
     ];
 
     for (const badResponse of badResponses) {
-      await expect(
-        createFormularyStore({
-          versionUrl: 'https://example.test/version.csv',
-          dataUrl: 'https://example.test/data.csv',
-          isOnline: () => true,
-          fetchFn: async () => badResponse,
-        }).applyUpdate('1785409099')
-      ).rejects.toThrow();
+      const errorResult = await createFormularyStore({
+        versionUrl: 'https://example.test/version.csv',
+        dataUrl: 'https://example.test/data.csv',
+        isOnline: () => true,
+        fetchFn: async () => badResponse,
+      }).applyUpdate('1785409099');
+      expect(errorResult.status).toBe('error');
     }
 
     const hydratedAfterFailures = await createFormularyStore({
@@ -378,5 +377,98 @@ describe('Medication Reference Store', () => {
     if (hydratedAfterFailures.status !== 'ready') return;
     expect(hydratedAfterFailures.versionInfo?.version).toBe('1785409094');
     expect(hydratedAfterFailures.medications[0].name).toBe('Paracetamol 500mg');
+  });
+
+  it('detects changes across all 15 Medication fields and rolls back IndexedDB if a write transaction fails', async () => {
+    const fieldColumns: Array<[string, string, string]> = [
+      ['Generic Name', 'Drug A', 'Drug B'],
+      ['MAL Registration / Brand Names', 'MAL1', 'MAL2'],
+      ['FUKKM System/Group', 'Cardio', 'Endocrine'],
+      ['MDC Code', 'MDC1', 'MDC2'],
+      ['NEML', 'Yes', 'No'],
+      ['Method of Purchase', 'APPL', 'LPO'],
+      ['Prescriber Category', 'A', 'B'],
+      ['Clinical Indications', 'HTN', 'DM'],
+      ['Prescribing Restrictions', 'None', 'Specialist only'],
+      ['Dosage', '5mg OD', '10mg OD'],
+      ['Adverse Reaction', 'Mild', 'Severe'],
+      ['Contraindications', 'None', 'Pregnancy'],
+      ['Interactions', 'None', 'Warfarin'],
+      ['Precautions', 'None', 'Renal dose'],
+      ['Quota Control', 'No', 'Yes'],
+    ];
+
+    const headers = fieldColumns.map(([h]) => h).join(',');
+    const buildCsv = (overrideIndex?: number) => {
+      const values = fieldColumns.map(([, base, changed], idx) =>
+        `"${idx === overrideIndex ? changed : base}"`
+      );
+      return `${headers}\n${values.join(',')}`;
+    };
+
+    for (let i = 0; i < fieldColumns.length; i++) {
+      await clearFormularyStore();
+      let remoteVersion = '1785409094';
+      let changedIdx: number | undefined;
+      const store = createFormularyStore({
+        versionUrl: 'https://example.test/version.csv',
+        dataUrl: 'https://example.test/data.csv',
+        isOnline: () => true,
+        fetchFn: async (input) =>
+          csvResponse(
+            String(input).includes('version.csv')
+              ? `data_version,${remoteVersion}`
+              : buildCsv(changedIdx)
+          ),
+      });
+
+      await store.loadOnBoot();
+      remoteVersion = '1785409095';
+      changedIdx = i;
+      const res = await store.applyUpdate(remoteVersion);
+      expect(res.status, `field ${fieldColumns[i][0]} should invalidate hash`).toBe('updated');
+    }
+
+    // Abort mid-transaction after medications clear/put to verify atomic rollback
+    await clearFormularyStore();
+    await seedFormularyStore([SAMPLE_MED], { version: '1785409094', lastChecked: 1000 });
+
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<typeof originalTransaction>) {
+      const tx = originalTransaction.apply(this, args);
+      if (args[1] === 'readwrite') {
+        const origObjectStore = tx.objectStore.bind(tx);
+        tx.objectStore = ((name: string) => {
+          const objStore = origObjectStore(name);
+          if (name === 'meta') {
+            objStore.put = () => {
+              tx.abort();
+              throw new Error('Simulated transaction failure');
+            };
+          }
+          return objStore;
+        }) as typeof tx.objectStore;
+      }
+      return tx;
+    };
+
+    try {
+      const failResult = await createFormularyStore({
+        versionUrl: 'https://example.test/version.csv',
+        dataUrl: 'https://example.test/data.csv',
+        isOnline: () => true,
+        fetchFn: async () => csvResponse(buildCsv(0)),
+      }).applyUpdate('1785409099');
+      expect(failResult.status).toBe('error');
+    } finally {
+      IDBDatabase.prototype.transaction = originalTransaction;
+    }
+
+    const rolledBack = await createFormularyStore({ isOnline: () => false }).loadOnBoot();
+    expect(rolledBack.status).toBe('ready');
+    if (rolledBack.status !== 'ready') return;
+    expect(rolledBack.medications).toHaveLength(1);
+    expect(rolledBack.medications[0].name).toBe('Amlodipine 5mg');
+    expect(rolledBack.versionInfo?.version).toBe('1785409094');
   });
 });

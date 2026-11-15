@@ -89,6 +89,7 @@ export default function App() {
     isDataUpdateAvailable,
     pendingVersion,
     isStaleCdn,
+    updateError,
     isSuccessToastVisible,
     applyDataUpdate,
     retryInitialLoad,
@@ -183,6 +184,7 @@ export default function App() {
         isVisible={isDataUpdateAvailable}
         version={pendingVersion}
         isStaleCdn={isStaleCdn}
+        errorMessage={updateError}
         onUpdate={applyDataUpdate}
         onDismiss={dismissDataUpdatePrompt}
       />
