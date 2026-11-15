@@ -39,3 +39,4 @@ Official domain concepts, clinical terminology, and administrative rules for **F
 
 - **Version Sentinel:** Background synchronization check mechanism verifying if the published Google Sheets formulary CSV version exceeds the locally cached IndexedDB version.
 - **Prompt-First Update:** Clinical UX pattern where data updates are fetched silently in the background and presented via an explicit action prompt to prevent disrupting active clinical consultations.
+- **Medication Reference Store:** The offline-first local repository holding Palmedex's active `Medication` catalog, its active version metadata, and atomic synchronization state across cold boot and Prompt-First Updates. (_Avoid_: formulary database, local cache)
