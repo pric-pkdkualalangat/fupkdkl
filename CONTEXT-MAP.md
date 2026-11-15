@@ -15,8 +15,7 @@ flowchart TD
     end
 
     subgraph App["FUPKDKL Client App (PWA)"]
-        Sync["src/services/formularySync.ts"]
-        DB["src/services/db.ts (IndexedDB)"]
+        Store["src/services/formularyStore.ts (Medication Reference Store & IndexedDB)"]
         Engine["src/services/formularyQueryEngine.ts"]
         Search["src/services/searchEngine.ts (MiniSearch)"]
         Hooks["src/hooks/ (State & Lifecycle)"]
@@ -24,9 +23,8 @@ flowchart TD
         Intro["src/components/intro/ (Landing & Guides)"]
     end
 
-    GSheets -->|Polling / Sync| Sync
-    Sync -->|Persist| DB
-    DB -->|Cached Meds| Hooks
+    GSheets -->|Version Sentinel / Sync| Store
+    Store -->|Hydrated Meds & Updates| Hooks
     Hooks --> Engine
     Engine --> Search
     Search --> UI
@@ -43,7 +41,7 @@ Before reading individual implementation files in a directory, read the director
 | Directory Path | Role & Architectural Scope | Local Catalog |
 | :--- | :--- | :--- |
 | [`src/`](file:///Users/nina/development/projects/fupkdkl/src/) | Root orchestrator, global styling, and app bootstrap | [`src/context.md`](file:///Users/nina/development/projects/fupkdkl/src/context.md) |
-| [`src/services/`](file:///Users/nina/development/projects/fupkdkl/src/services/) | Pure domain services (IndexedDB, CSV parser, query engine, MiniSearch, sync) | [`src/services/context.md`](file:///Users/nina/development/projects/fupkdkl/src/services/context.md) |
+| [`src/services/`](file:///Users/nina/development/projects/fupkdkl/src/services/) | Pure domain services (`Medication Reference Store`, query engine, MiniSearch) | [`src/services/context.md`](file:///Users/nina/development/projects/fupkdkl/src/services/context.md) |
 | [`src/components/`](file:///Users/nina/development/projects/fupkdkl/src/components/) | Main UI components, dialogs, virtual lists, search bar, and onboarding tour | [`src/components/context.md`](file:///Users/nina/development/projects/fupkdkl/src/components/context.md) |
 | [`src/components/intro/`](file:///Users/nina/development/projects/fupkdkl/src/components/intro/) | Product documentation, installation guides, and interactive demo landing page | [`src/components/intro/context.md`](file:///Users/nina/development/projects/fupkdkl/src/components/intro/context.md) |
 | [`src/hooks/`](file:///Users/nina/development/projects/fupkdkl/src/hooks/) | Custom React hooks (Data synchronization, PWA installation, tour, theming) | [`src/hooks/context.md`](file:///Users/nina/development/projects/fupkdkl/src/hooks/context.md) |

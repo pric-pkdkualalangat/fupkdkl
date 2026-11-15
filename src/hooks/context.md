@@ -6,7 +6,7 @@ Encapsulates React lifecycle, browser API wrappers (Screen Orientation API, matc
 ## 2. File Manifest
 | File | Responsibility | Key Exports |
 | :--- | :--- | :--- |
-| [`useFormularyData.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useFormularyData.ts) | Coordinates local IndexedDB loading, remote background version sentinel polling, and user data update triggers. | `useFormularyData`, `DEFAULT_VERSION_URL`, `DEFAULT_DATA_URL` |
+| [`useFormularyData.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useFormularyData.ts) | Thin React lifecycle bridge over **Medication Reference Store** handling polling intervals, focus/online checks, and **Prompt-First Update** state. | `useFormularyData` |
 | [`usePWAInstall.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/usePWAInstall.ts) | Detects PWA installation eligibility (`beforeinstallprompt`), iOS Safari browser environment, and standalone display mode. | `usePWAInstall` |
 | [`useTour.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useTour.ts) | State machine for the onboarding tour (step navigation, auto-start logic, completion persistence via `localStorage`). | `useTour` |
 | [`useTheme.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useTheme.ts) | Controls Light / Dark theme toggling, system preference listener, and `<meta name="theme-color">` updates. | `useTheme`, `Theme` |
@@ -21,6 +21,6 @@ Encapsulates React lifecycle, browser API wrappers (Screen Orientation API, matc
 - **Auto-Cleanup:** All event listeners (`resize`, `scroll`, `online`, `offline`, `beforeinstallprompt`) must clean up in `useEffect` returns.
 
 ## 4. Read Triggers
-- *Read [`useFormularyData.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useFormularyData.ts)* if changing data loading lifecycles, sentinel polling intervals (15 min), or remote Google Sheets URLs.
+- *Read [`useFormularyData.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useFormularyData.ts)* if changing React polling/focus/online listeners or toast/prompt lifecycle state (remote URLs and storage live in `src/services/formularyStore.ts`).
 - *Read [`useTour.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useTour.ts) or [`useTargetBoundingRect.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/useTargetBoundingRect.ts)* if adjusting spotlight tour state, step transitions, or tooltip viewport bounding logic.
 - *Read [`usePWAInstall.ts`](file:///Users/nina/development/projects/fupkdkl/src/hooks/usePWAInstall.ts)* if modifying PWA install banner triggers or iOS Safari detection rules.
