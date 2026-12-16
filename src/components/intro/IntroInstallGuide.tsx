@@ -91,7 +91,7 @@ export function IntroInstallGuide() {
             </div>
             <div className="flex justify-center my-4 bg-white p-3 rounded-xl w-fit mx-auto shadow-md border border-slate-200">
               <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(appBaseUrl || 'https://pric-pkdkualalangat.github.io/fupkdkl/')}`}
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(appBaseUrl || 'https://palmedex.pric-pkdkualalangat.workers.dev/')}`}
                 alt="PKD Kuala Langat Formulary PWA QR Code"
                 className="size-32 object-contain"
               />

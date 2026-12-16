@@ -28,6 +28,12 @@ import { TourInviteBanner } from './components/TourInviteBanner';
 import { IntroPage } from './components/IntroPage';
 import { ColdBootSplash } from './components/ColdBootSplash';
 
+type AppRoute = '/' | '/intro';
+
+function normalizeAppPath(pathname: string): AppRoute {
+  return pathname === '/intro' || pathname === '/intro/' ? '/intro' : '/';
+}
+
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { hasAccepted, acceptDisclaimer } = useDisclaimer();
@@ -42,29 +48,33 @@ export default function App() {
   } = usePWAInstall();
   const { isPortraitLocked, togglePortraitLock } = useOrientationLock();
 
-  const [currentPath, setCurrentPath] = useState<string>(
-    typeof window !== 'undefined' ? window.location.pathname : '/'
+  const [currentPath, setCurrentPath] = useState<AppRoute>(() =>
+    typeof window !== 'undefined' ? normalizeAppPath(window.location.pathname) : '/'
   );
 
   useEffect(() => {
-    const handlePopState = () => {
-      setCurrentPath(window.location.pathname);
+    const syncAndNormalizePath = () => {
+      const normalized = normalizeAppPath(window.location.pathname);
+      if (window.location.pathname !== normalized) {
+        window.history.replaceState({}, '', normalized);
+      }
+      setCurrentPath(normalized);
     };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+
+    syncAndNormalizePath();
+    window.addEventListener('popstate', syncAndNormalizePath);
+    return () => window.removeEventListener('popstate', syncAndNormalizePath);
   }, []);
 
   const navigateTo = useCallback((path: string) => {
     if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      setCurrentPath(path);
+      const normalized = normalizeAppPath(path);
+      window.history.pushState({}, '', normalized);
+      setCurrentPath(normalized);
     }
   }, []);
 
-  const isIntroRoute =
-    currentPath.endsWith('/intro') ||
-    currentPath.endsWith('/intro/') ||
-    currentPath.includes('/intro');
+  const isIntroRoute = currentPath === '/intro';
 
   const {
     isActive: isTourActive,

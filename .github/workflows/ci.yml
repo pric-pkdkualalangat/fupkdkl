@@ -1,24 +1,24 @@
-name: Build & Deploy PWA
+name: CI
 
 on:
   push:
     branches:
       - main
-      - dev
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: 'pages'
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   test-and-build:
-    name: Test & Build PWA
+    name: Lint, Test & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -41,20 +41,3 @@ jobs:
 
       - name: Build Application Bundle
         run: npm run build
-
-      - name: Upload Pages Artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: 'dist'
-
-  deploy:
-    name: Deploy to GitHub Pages
-    needs: test-and-build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4

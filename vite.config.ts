@@ -13,38 +13,8 @@ const buildTime = now.toLocaleString('en-GB', {
   timeStyle: 'medium',
 });
 
-function rootPwaAssetsFallback(): import('vite').Plugin {
-  return {
-    name: 'root-pwa-assets-fallback',
-    configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        const rootAssets = [
-          '/apple-touch-icon.png',
-          '/apple-touch-icon-light.png',
-          '/apple-touch-icon-precomposed.png',
-          '/favicon.ico',
-          '/favicon-32x32.png',
-          '/favicon-32x32-light.png',
-          '/favicon-16x16.png',
-          '/favicon-16x16-light.png',
-          '/icon-192.png',
-          '/icon-192-light.png',
-          '/icon-512.png',
-          '/icon-512-light.png',
-          '/maskable-icon.png',
-          '/manifest.webmanifest',
-        ];
-        if (req.url && rootAssets.includes(req.url)) {
-          req.url = `/fupkdkl${req.url}`;
-        }
-        next();
-      });
-    },
-  };
-}
-
 export default defineConfig({
-  base: '/fupkdkl/',
+  base: '/',
   define: {
     __APP_BUILD_ID__: JSON.stringify(buildId),
     __APP_BUILD_TIME__: JSON.stringify(buildTime),
@@ -52,7 +22,6 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    rootPwaAssetsFallback(),
     VitePWA({
       registerType: 'prompt',
       devOptions: {
@@ -81,8 +50,8 @@ export default defineConfig({
         background_color: '#0f172a',
         display: 'standalone',
         orientation: 'portrait',
-        scope: '/fupkdkl/',
-        start_url: '/fupkdkl/',
+        scope: '/',
+        start_url: '/',
         icons: [
           {
             src: 'icon-192.png',
@@ -108,6 +77,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         globIgnores: ['**/intro-assets/**'],
         cleanupOutdatedCaches: true,
+        navigateFallbackDenylist: [/^\/api\//, /\.[^/?]+$/],
         runtimeCaching: [
           {
             urlPattern: /\/intro-assets\/.*\.(?:png|jpg|jpeg|svg|webp)$/i,

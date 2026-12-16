@@ -57,6 +57,7 @@ vi.mock('@tanstack/react-virtual', () => ({
 
 describe('Formulari App integration', () => {
   beforeEach(async () => {
+    window.history.replaceState({}, '', '/');
     await clearFormularyStore();
     localStorage.clear();
     localStorage.setItem('fupkdkl_tour_completed', 'true');
@@ -300,5 +301,28 @@ describe('Formulari App integration', () => {
       expect(screen.queryByText(/cached formulary data/i)).not.toBeInTheDocument();
     });
     expect(screen.getByText('Metformin 500mg')).toBeInTheDocument();
+  });
+
+  it('normalizes unknown and loosely matching paths back to / via replaceState', async () => {
+    await seedFormularyStore(mockMeds);
+    window.history.replaceState({}, '', '/intro-fake/unknown');
+
+    render(<App />);
+
+    expect(window.location.pathname).toBe('/');
+    expect(
+      await screen.findByRole('button', { name: /I Understand & Agree/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Try the Live Formulary Search')).not.toBeInTheDocument();
+  });
+
+  it('renders IntroPage for /intro/ and normalizes the trailing slash to /intro', async () => {
+    await seedFormularyStore(mockMeds);
+    window.history.replaceState({}, '', '/intro/');
+
+    render(<App />);
+
+    expect(window.location.pathname).toBe('/intro');
+    expect(await screen.findByText('Try the Live Formulary Search')).toBeInTheDocument();
   });
 });
