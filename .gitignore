@@ -1,14 +1,10 @@
-# Ignore arbitrary Markdown documentation, with exceptions for AI navigation
+# Ignore arbitrary Markdown documentation, allowing only app-related reference docs
 *.md
 **/*.md
-!AGENTS.md
-!CLAUDE.md
-!CONTEXT.md
-!CONTEXT-MAP.md
-!DESIGN.md
-!**/context.md
-!docs/**/*.md
-!palmedex-kit/**/*.md
+!/README.md
+!/CONTEXT.md
+!/DESIGN.md
+!/docs/adr/**/*.md
 
 # Dependencies
 node_modules/
@@ -28,6 +24,7 @@ test-results/
 
 # Agent & local tooling state
 .agents/
+.scratch/
 skills-lock.json
 
 # Environment files
