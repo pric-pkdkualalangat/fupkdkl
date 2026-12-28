@@ -66,7 +66,7 @@ export function TourInviteBanner({
           <button
             type="button"
             onClick={handleStart}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold rounded-xl shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer min-h-[36px]"
+            className="inline-flex items-center gap-1 px-3 py-1.5 bg-brand-700 hover:bg-brand-600 text-white text-xs font-bold rounded-xl shadow-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 cursor-pointer min-h-[36px]"
           >
             <span>Start Tour</span>
           </button>

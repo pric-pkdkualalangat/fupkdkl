@@ -290,48 +290,104 @@ function slugifySegment(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-function parseMedicationsCSV(csvText: string): Medication[] {
+const NAME_HEADER_ALIASES = [
+  'Generic Name',
+  'Name',
+  'Medication Name',
+  'Nama Generik',
+] as const;
+
+interface ParsedMedicationsResult {
+  medications: Medication[];
+  error?: string;
+}
+
+function validateAndParseMedicationsCSV(csvText: string): ParsedMedicationsResult {
   const trimmed = csvText.trim();
-  if (!trimmed) return [];
+  if (!trimmed) {
+    return { medications: [], error: 'CSV dataset is empty' };
+  }
 
   const parsed = Papa.parse<Record<string, string>>(trimmed, {
     header: true,
     skipEmptyLines: true,
     transformHeader: (header) => header.trim(),
   });
-  if (parsed.errors.length > 0 && parsed.data.length === 0) return [];
+  if (parsed.errors.length > 0 && parsed.data.length === 0) {
+    return { medications: [], error: 'Failed to parse CSV dataset' };
+  }
+
+  const headerSet = new Set(
+    (parsed.meta.fields ?? []).map((field) => field.trim().toLowerCase())
+  );
+  const hasNameHeader = NAME_HEADER_ALIASES.some((alias) =>
+    headerSet.has(alias.toLowerCase())
+  );
+  if (!hasNameHeader) {
+    return {
+      medications: [],
+      error: 'CSV dataset is missing a required medication name column',
+    };
+  }
+
+  // Google Sheets exports an unticked checkbox as FALSE, even in otherwise empty rows
+  const nonEmptyRows = parsed.data.filter(
+    (row) =>
+      row &&
+      Object.values(row).some(
+        (value) =>
+          typeof value === 'string' && !['', 'false'].includes(value.trim().toLowerCase())
+      )
+  );
+  if (nonEmptyRows.length === 0) {
+    return { medications: [], error: 'Parsed CSV returned 0 valid medication records' };
+  }
 
   const seenPairs = new Map<string, number>();
-  return parsed.data
-    .filter((row) => row && Object.keys(row).length > 0)
-    .map((row) => {
-      const name = readRowField(row, ['Generic Name', 'Name', 'Medication Name', 'Nama Generik']) || 'Unknown Medication';
-      const mdc = readRowField(row, ['MDC Code', 'MDC', 'Kod MDC']);
-      const restrictions = readRowField(row, ['Prescribing Restrictions', 'Restrictions', 'Sekatan Preskripsi']);
-      const quotaRaw = readRowField(row, ['is_quota', 'Quota Control', 'Is Quota', 'Kawalan Kuota']);
-      const pairKey = `${slugifySegment(mdc) || 'no-mdc'}-${slugifySegment(name) || 'drug'}`;
-      const count = (seenPairs.get(pairKey) ?? 0) + 1;
-      seenPairs.set(pairKey, count);
+  const medications: Medication[] = [];
+  let unnamedCount = 0;
 
-      return {
-        id: count === 1 ? `med-${pairKey}` : `med-${pairKey}-${count}`,
-        name,
-        malBrands: readRowField(row, ['MAL Registration / Brand Names', 'MAL_Brands', 'MAL Brands', 'MAL Registration Number', 'MAL Number', 'Jenama MAL']) || 'N/A',
-        fukkmSystemGroup: readRowField(row, ['FUKKM System/Group', 'FUKKM System Group', 'System Group', 'Kumpulan Sistem']),
-        mdc,
-        neml: readRowField(row, ['NEML', 'Status NEML']),
-        methodOfPurchase: readRowField(row, ['Method of Purchase', 'Cara Pembelian']),
-        prescriberCategory: readRowField(row, ['Prescriber Category', 'Category', 'Kategori Preskriber']),
-        indications: readRowField(row, ['Clinical Indications', 'Indications', 'Indikasi Klinikal']),
-        prescribingRestrictions: restrictions,
-        dosage: readRowField(row, ['Dosage', 'Dosage / Administration', 'Dos']),
-        adverseReaction: readRowField(row, ['Adverse Reaction', 'Adverse Reactions', 'Kesan Sampingan']),
-        contraindications: readRowField(row, ['Contraindications', 'Kontraindikasi']),
-        interactions: readRowField(row, ['Interactions', 'Drug Interactions', 'Interaksi Ubat']),
-        precautions: readRowField(row, ['Precautions', 'Langkah Berjaga-jaga']),
-        isQuota: detectQuotaStatus(quotaRaw, restrictions, name),
-      };
+  for (const row of nonEmptyRows) {
+    const name = readRowField(row, [...NAME_HEADER_ALIASES]);
+    if (!name) {
+      unnamedCount += 1;
+      continue;
+    }
+
+    const mdc = readRowField(row, ['MDC Code', 'MDC', 'Kod MDC']);
+    const restrictions = readRowField(row, ['Prescribing Restrictions', 'Restrictions', 'Sekatan Preskripsi']);
+    const quotaRaw = readRowField(row, ['is_quota', 'Quota Control', 'Is Quota', 'Kawalan Kuota']);
+    const pairKey = `${slugifySegment(mdc) || 'no-mdc'}-${slugifySegment(name) || 'drug'}`;
+    const count = (seenPairs.get(pairKey) ?? 0) + 1;
+    seenPairs.set(pairKey, count);
+
+    medications.push({
+      id: count === 1 ? `med-${pairKey}` : `med-${pairKey}-${count}`,
+      name,
+      malBrands: readRowField(row, ['MAL Registration / Brand Names', 'MAL_Brands', 'MAL Brands', 'MAL Registration Number', 'MAL Number', 'Jenama MAL']) || 'N/A',
+      fukkmSystemGroup: readRowField(row, ['FUKKM System/Group', 'FUKKM System Group', 'System Group', 'Kumpulan Sistem']),
+      mdc,
+      neml: readRowField(row, ['NEML', 'Status NEML']),
+      methodOfPurchase: readRowField(row, ['Method of Purchase', 'Cara Pembelian']),
+      prescriberCategory: readRowField(row, ['Prescriber Category', 'Category', 'Kategori Preskriber']),
+      indications: readRowField(row, ['Clinical Indications', 'Indications', 'Indikasi Klinikal']),
+      prescribingRestrictions: restrictions,
+      dosage: readRowField(row, ['Dosage', 'Dosage / Administration', 'Dos']),
+      adverseReaction: readRowField(row, ['Adverse Reaction', 'Adverse Reactions', 'Kesan Sampingan']),
+      contraindications: readRowField(row, ['Contraindications', 'Kontraindikasi']),
+      interactions: readRowField(row, ['Interactions', 'Drug Interactions', 'Interaksi Ubat']),
+      precautions: readRowField(row, ['Precautions', 'Langkah Berjaga-jaga']),
+      isQuota: detectQuotaStatus(quotaRaw, restrictions, name),
     });
+  }
+
+  // Reject the whole dataset rather than let a drug disappear without warning
+  if (unnamedCount > 0) {
+    const rows = unnamedCount === 1 ? '1 row is' : `${unnamedCount} rows are`;
+    return { medications: [], error: `${rows} missing a medication name in the dataset` };
+  }
+
+  return { medications };
 }
 
 function computeMedicationsHash(medications: Medication[]): string {
@@ -403,9 +459,11 @@ export function createFormularyStore(
     if (elapsed >= 0 && elapsed < CDN_SETTLE_MS) return false;
 
     try {
-      const remote = parseMedicationsCSV(await fetchCsvText(dataUrl, fetchFn));
-      if (remote.length === 0) return false;
-      if (computeMedicationsHash(remote) !== computeMedicationsHash(medications)) return true;
+      const remote = validateAndParseMedicationsCSV(await fetchCsvText(dataUrl, fetchFn));
+      if (remote.error || remote.medications.length === 0) return false;
+      if (computeMedicationsHash(remote.medications) !== computeMedicationsHash(medications)) {
+        return true;
+      }
       await markDataConfirmed(versionInfo);
     } catch {
       // Left unconfirmed, so the next check retries
@@ -429,8 +487,11 @@ export function createFormularyStore(
 
         const targetVersion = await resolveTargetVersion('1');
         const csvText = await fetchCsvText(dataUrl, fetchFn);
-        const medications = parseMedicationsCSV(csvText);
-        if (medications.length === 0) return { status: 'initial-load-required' };
+        const parsed = validateAndParseMedicationsCSV(csvText);
+        if (parsed.error || parsed.medications.length === 0) {
+          return { status: 'initial-load-required' };
+        }
+        const { medications } = parsed;
 
         const versionInfo: VersionInfo = {
           version: targetVersion,
@@ -482,10 +543,14 @@ export function createFormularyStore(
             : await resolveTargetVersion(snapshot.versionInfo?.version || '1');
 
         const csvText = await fetchCsvText(dataUrl, fetchFn);
-        const medications = parseMedicationsCSV(csvText);
-        if (medications.length === 0) {
-          return { status: 'error', error: 'Parsed CSV returned 0 valid medication records' };
+        const parsed = validateAndParseMedicationsCSV(csvText);
+        if (parsed.error || parsed.medications.length === 0) {
+          return {
+            status: 'error',
+            error: parsed.error || 'Parsed CSV returned 0 valid medication records',
+          };
         }
+        const { medications } = parsed;
 
         const newContentHash = computeMedicationsHash(medications);
         const hasCommittedBaseline =

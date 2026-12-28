@@ -1,5 +1,5 @@
 export const MOH_NAG_SECTION_C_URL =
-  'https://sites.google.com/moh.gov.my/nag/contents/section-c-clinical-pathways-in-primary-care?authuser=0';
+  'https://sites.google.com/moh.gov.my/nag/contents/section-c-clinical-pathways-in-primary-care';
 
 export interface NagPathway {
   code: string;

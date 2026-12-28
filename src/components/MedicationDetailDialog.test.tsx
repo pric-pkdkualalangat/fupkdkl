@@ -160,7 +160,7 @@ describe('MedicationDetailDialog component', () => {
     });
     expect(nagLink).toHaveAttribute(
       'href',
-      'https://sites.google.com/moh.gov.my/nag/contents/section-c-clinical-pathways-in-primary-care?authuser=0'
+      'https://sites.google.com/moh.gov.my/nag/contents/section-c-clinical-pathways-in-primary-care'
     );
     expect(nagLink).toHaveAttribute('target', '_blank');
     expect(nagLink).toHaveAttribute('rel', 'noopener noreferrer');

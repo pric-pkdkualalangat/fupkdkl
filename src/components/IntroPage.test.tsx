@@ -238,9 +238,26 @@ describe('IntroPage component', () => {
     });
     expect(portalLink).toHaveAttribute(
       'href',
-      'https://sites.google.com/moh.gov.my/nag/contents/section-c-clinical-pathways-in-primary-care?authuser=0'
+      'https://sites.google.com/moh.gov.my/nag/contents/section-c-clinical-pathways-in-primary-care'
     );
     expect(portalLink).toHaveAttribute('target', '_blank');
     expect(portalLink).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('renders local inline SVG QR code with no external api.qrserver.com request', () => {
+    const { container } = render(
+      <IntroPage
+        theme="dark"
+        onToggleTheme={() => {}}
+        onLaunchApp={() => {}}
+        medications={mockMeds}
+      />
+    );
+
+    const qrSvg = screen.getByRole('img', { name: /Palmedex PWA QR Code/i });
+    expect(qrSvg.tagName.toLowerCase()).toBe('svg');
+
+    const imgs = Array.from(container.querySelectorAll('img'));
+    expect(imgs.some((img) => img.getAttribute('src')?.includes('qrserver.com'))).toBe(false);
   });
 });

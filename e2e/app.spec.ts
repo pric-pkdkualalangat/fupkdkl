@@ -1,8 +1,32 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-test.describe('Formulari Ubat PKD Kuala Langat v2 PWA', () => {
+const MOCK_VERSION_CSV = 'data_version,1734000000\n';
+
+const MOCK_FORMULARY_CSV = `Generic Name,FUKKM System/Group,MDC,NEML,Method of Purchase,Category,Indications,Prescribing Restrictions,Dosage,Adverse Reaction,Contraindications,Interactions,Precautions,is_quota,MAL_Brands
+"Amlodipine Besilate 5mg Tablet","Cardiovascular System > Calcium Channel Blockers","C08CA01000T1001XX","Yes","APPL","B","Essential hypertension, chronic stable angina","None","5mg once daily, max 10mg once daily","Peripheral edema, dizziness","Severe hypotension","Simvastatin, CYP3A4 inhibitors","Hepatic impairment","FALSE","MAL19984123A (Norvasc)"
+"Insulin Aspart 100 IU/ml Injection","Alimentary Tract and Metabolism > Insulins","A10AB05000P3001XX","Yes","Government Contract","A/KK","Diabetes mellitus requiring rapid-acting insulin","PKD Quota Control — FMS initiation only","Individualised prandial dosing","Hypoglycaemia","Hypoglycaemia","Beta-blockers","Rotate injection sites","TRUE","MAL20013456A (NovoRapid)"
+`;
+
+test.describe('Palmedex PWA', () => {
   test.beforeEach(async ({ page }) => {
+    await page.route('https://docs.google.com/spreadsheets/**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('gid=411569782')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/csv; charset=utf-8',
+          body: MOCK_VERSION_CSV,
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/csv; charset=utf-8',
+        body: MOCK_FORMULARY_CSV,
+      });
+    });
+
     await page.goto('/');
   });
 
@@ -25,7 +49,7 @@ test.describe('Formulari Ubat PKD Kuala Langat v2 PWA', () => {
     await page.getByRole('button', { name: /I Understand & Agree/i }).click();
 
     // Type in search bar
-    const searchInput = page.getByRole('textbox', { name: /Search medications/i });
+    const searchInput = page.getByRole('searchbox', { name: /Search medications/i });
     await searchInput.fill('amlodpine'); // Typo test
 
     await expect(page.getByText(/Amlodipine/i).first()).toBeVisible();
@@ -35,7 +59,7 @@ test.describe('Formulari Ubat PKD Kuala Langat v2 PWA', () => {
     await page.getByRole('button', { name: /I Understand & Agree/i }).click();
 
     const quotaFilterBtn = page.getByRole('button', {
-      name: /Quota Drugs/i,
+      name: /Quota/i,
     });
     await quotaFilterBtn.click();
 

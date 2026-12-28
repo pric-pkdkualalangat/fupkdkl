@@ -473,6 +473,70 @@ describe('Medication Reference Store', () => {
     expect(rolledBack.versionInfo?.version).toBe('1785409094');
   });
 
+  it('validates CSV headers, rejects any drug row without a name, ignores empty rows, and allows legitimate catalog shrinking (SEC-04)', async () => {
+    const cachedMeds: Medication[] = [
+      { ...SAMPLE_MED, id: 'med-1', name: 'Drug 1' },
+      { ...SAMPLE_MED, id: 'med-2', name: 'Drug 2' },
+      { ...SAMPLE_MED, id: 'med-3', name: 'Drug 3' },
+      { ...SAMPLE_MED, id: 'med-4', name: 'Drug 4' },
+      { ...SAMPLE_MED, id: 'med-5', name: 'Drug 5' },
+    ];
+    await seedFormularyStore(cachedMeds, { version: '1785409094', lastChecked: 1000 });
+
+    // 1. Missing required medication name column rejects update & preserves IndexedDB
+    const missingHeaderResult = await createFormularyStore({
+      versionUrl: 'https://example.test/version.csv',
+      dataUrl: 'https://example.test/data.csv',
+      isOnline: () => true,
+      fetchFn: async () => csvResponse('MDC Code,Clinical Indications\n"MDC001","Hypertension"'),
+    }).applyUpdate('1785409100');
+    expect(missingHeaderResult.status).toBe('error');
+    if (missingHeaderResult.status === 'error') {
+      expect(missingHeaderResult.error).toMatch(/missing a required medication name column/i);
+    }
+
+    // 2. A single drug row without a name rejects the update, so no drug disappears silently
+    const corruptedCsv = `Generic Name,MDC Code,Clinical Indications
+"Amlodipine 5mg","MDC001","Hypertension"
+"Metformin 500mg","MDC002","Diabetes"
+"   ","MDC003","Asthma"`;
+    const corruptedResult = await createFormularyStore({
+      versionUrl: 'https://example.test/version.csv',
+      dataUrl: 'https://example.test/data.csv',
+      isOnline: () => true,
+      fetchFn: async () => csvResponse(corruptedCsv),
+    }).applyUpdate('1785409101');
+    expect(corruptedResult.status).toBe('error');
+    if (corruptedResult.status === 'error') {
+      expect(corruptedResult.error).toMatch(/1 row is missing a medication name/i);
+    }
+
+    // Verify cached 5 medications remain intact after both rejections
+    const stillCached = await createFormularyStore({ isOnline: () => false }).loadOnBoot();
+    expect(stillCached.status).toBe('ready');
+    if (stillCached.status === 'ready') {
+      expect(stillCached.medications).toHaveLength(5);
+    }
+
+    // 3. Smaller CSV commits cleanly; empty rows are ignored, including ones holding only an unticked checkbox
+    const smallerValidCsv = `Generic Name,MDC Code,Clinical Indications,is_quota
+"Amlodipine 5mg","MDC001","Hypertension",FALSE
+"Metformin 500mg","MDC002","Diabetes",TRUE
+"","","",FALSE
+"","","",""`;
+    const shrunkResult = await createFormularyStore({
+      versionUrl: 'https://example.test/version.csv',
+      dataUrl: 'https://example.test/data.csv',
+      isOnline: () => true,
+      fetchFn: async () => csvResponse(smallerValidCsv),
+    }).applyUpdate('1785409102');
+    expect(shrunkResult.status).toBe('updated');
+    if (shrunkResult.status === 'updated') {
+      expect(shrunkResult.medications).toHaveLength(2);
+      expect(shrunkResult.medications.some((m) => m.name === 'Unknown Medication')).toBe(false);
+    }
+  });
+
   describe('rechecking data saved while the CDN may have been lagging', () => {
     const VERSION = '1785409094';
     const STALE_CSV = 'Generic Name,Dosage\n"Amlodipine 5mg","5mg daily"';

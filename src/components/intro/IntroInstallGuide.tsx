@@ -1,10 +1,12 @@
 import { Apple, Smartphone, QrCode, MoreVertical } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 
 export function IntroInstallGuide() {
   const appBaseUrl =
     typeof window !== 'undefined'
       ? window.location.origin + import.meta.env.BASE_URL
       : '';
+  const qrValue = appBaseUrl || 'https://palmedex.pric-pkdkualalangat.workers.dev/';
 
   return (
     <section id="install-guide" className="py-16">
@@ -90,10 +92,16 @@ export function IntroInstallGuide() {
               </p>
             </div>
             <div className="flex justify-center my-4 bg-white p-3 rounded-xl w-fit mx-auto shadow-md border border-slate-200">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(appBaseUrl || 'https://palmedex.pric-pkdkualalangat.workers.dev/')}`}
-                alt="PKD Kuala Langat Formulary PWA QR Code"
-                className="size-32 object-contain"
+              <QRCodeSVG
+                value={qrValue}
+                size={128}
+                level="M"
+                bgColor="#ffffff"
+                fgColor="#0f172a"
+                title="Palmedex PWA QR Code"
+                role="img"
+                aria-label="Palmedex PWA QR Code"
+                className="size-32"
               />
             </div>
           </div>
