@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { MedicationDetailDialog } from './MedicationDetailDialog';
 import { Medication } from '../types/formulary';
@@ -40,9 +40,9 @@ describe('MedicationDetailDialog component', () => {
     expect(screen.getByText('Hypertension, Angina')).toBeInTheDocument();
     expect(screen.getByText('Dosage & Administration')).toBeInTheDocument();
     expect(screen.getByText('Adverse Reactions')).toBeInTheDocument();
-    expect(screen.getByText('Contraindications')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Contraindications' })).toBeInTheDocument();
     expect(screen.getByText('Drug Interactions')).toBeInTheDocument();
-    expect(screen.getByText('Precautions')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Precautions' })).toBeInTheDocument();
   });
 
   it('triggers onClose when close button is clicked', () => {
@@ -75,9 +75,11 @@ describe('MedicationDetailDialog component', () => {
     // Should NOT have the amber warning header
     expect(screen.queryByText('Prescribing Restrictions / Quota Control')).not.toBeInTheDocument();
     
-    // Should render the neutral header
-    expect(screen.getByText('Prescribing Restrictions')).toBeInTheDocument();
-    expect(screen.getByText('None')).toBeInTheDocument();
+    // One small line instead of a section
+    expect(screen.getByText(/Prescribing restrictions:/)).toHaveTextContent(
+      'Prescribing restrictions: None'
+    );
+    expect(screen.queryByRole('button', { name: 'Restrictions' })).not.toBeInTheDocument();
   });
 
   it('renders amber warning for active prescribing restrictions', () => {
@@ -93,7 +95,7 @@ describe('MedicationDetailDialog component', () => {
 
     // Should have the amber warning header
     expect(screen.getByText('Prescribing Restrictions / Quota Control')).toBeInTheDocument();
-    expect(screen.queryByText('Prescribing Restrictions', { exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Prescribing restrictions:/)).not.toBeInTheDocument();
   });
 
   it('handles backdrop click and native close event to trigger onClose', () => {
@@ -146,9 +148,6 @@ describe('MedicationDetailDialog component', () => {
       screen.getByText('National Antibiotic Guideline (NAG)')
     ).toBeInTheDocument();
     expect(screen.getByText('Section C: Primary Care')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Ministry of Health Malaysia \(MOH\) National Antimicrobial Guideline/i)
-    ).toBeInTheDocument();
 
     // Verify pathway badges
     expect(screen.getByText(/Acute Bronchitis and Pneumonia/i)).toBeInTheDocument();
@@ -178,5 +177,64 @@ describe('MedicationDetailDialog component', () => {
     expect(
       screen.queryByText('National Antibiotic Guideline (NAG)')
     ).not.toBeInTheDocument();
+  });
+
+  it('orders sections clinically and lists only the ones present in the jump links', () => {
+    render(
+      <MedicationDetailDialog
+        medication={{ ...mockMed, interactions: '' }}
+        isOpen={true}
+        onClose={() => {}}
+      />
+    );
+
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Prescribing Restrictions / Quota Control',
+      'Clinical Indications',
+      'Dosage & Administration',
+      'Contraindications',
+      'Precautions',
+      'Adverse Reactions',
+      'MAL Registration & Brands',
+    ]);
+    const links = within(screen.getByRole('navigation', { name: 'Jump to section' }));
+    expect(links.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Restrictions',
+      'Indications',
+      'Dosage',
+      'Contraindications',
+      'Precautions',
+      'Adverse reactions',
+      'MAL / Brands',
+    ]);
+  });
+
+  it('jumps to a section and moves focus to its heading', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(<MedicationDetailDialog medication={mockMed} isOpen={true} onClose={() => {}} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dosage' }));
+
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Dosage & Administration' })).toHaveFocus();
+  });
+
+  it('lays out lists and dose labels from the sheet text', () => {
+    render(
+      <MedicationDetailDialog
+        medication={{
+          ...mockMed,
+          indications: 'i) Hypertension ii) Angina',
+          dosage: 'Initial: 5mg daily. Max: 10 mg daily',
+        }}
+        isOpen={true}
+        onClose={() => {}}
+      />
+    );
+
+    expect(screen.getByText('i)')).toBeInTheDocument();
+    expect(screen.getByText('Angina')).toBeInTheDocument();
+    expect(screen.getByText('Max:').tagName).toBe('STRONG');
   });
 });

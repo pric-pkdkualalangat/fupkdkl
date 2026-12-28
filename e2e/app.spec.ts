@@ -106,4 +106,31 @@ test.describe('Palmedex PWA', () => {
 
     expect(accessibilityScanResults.violations).toEqual([]);
   });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`medication details pass the accessibility audit in ${colorScheme} mode`, async ({
+      page,
+    }) => {
+      await page.getByRole('button', { name: /I Understand & Agree/i }).click();
+      const html = page.locator('html');
+      if (!(await html.evaluate((el, mode) => el.classList.contains(mode), colorScheme))) {
+        await page.getByRole('button', { name: /Switch to/i }).click();
+      }
+      await expect(html).toHaveClass(new RegExp(colorScheme));
+
+      // The second drug is quota-controlled, so the amber restriction box is covered too
+      for (const name of [/Amlodipine/i, /Insulin Aspart/i]) {
+        await page.getByRole('button', { name: /View details/i }).filter({ hasText: name }).click();
+        await page.getByRole('button', { name: 'Dosage', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Dosage & Administration' })).toBeInViewport();
+
+        const results = await new AxeBuilder({ page })
+          .include('dialog[open]')
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze();
+        expect(results.violations).toEqual([]);
+        await page.getByRole('button', { name: /Close medication details/i }).click();
+      }
+    });
+  }
 });

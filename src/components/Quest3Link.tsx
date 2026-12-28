@@ -6,7 +6,7 @@ export interface Quest3LinkProps {
 
 export function Quest3Link({ malString }: Quest3LinkProps) {
   if (!malString || malString === 'N/A') {
-    return <span className="text-slate-400 font-mono text-xs">N/A</span>;
+    return <span className="text-slate-600 dark:text-slate-400 font-mono text-xs">N/A</span>;
   }
 
   // Regex to extract MAL registration numbers (e.g. MAL19984123A)
@@ -14,7 +14,7 @@ export function Quest3Link({ malString }: Quest3LinkProps) {
   const parts = malString.split(malRegex);
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 font-mono text-xs text-slate-300">
+    <span className="inline-flex flex-wrap items-center gap-1.5 font-mono text-xs text-slate-700 dark:text-slate-300">
       {parts.map((part, idx) => {
         if (part.match(malRegex)) {
           const malNumber = part.toUpperCase();
@@ -29,10 +29,10 @@ export function Quest3Link({ malString }: Quest3LinkProps) {
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Inspect ${malNumber} on Quest3+ BPFK Portal`}
-              className="inline-flex items-center gap-1 font-semibold text-teal-400 hover:text-teal-300 underline decoration-teal-500/40 hover:decoration-teal-400 transition-colors bg-teal-500/10 px-2 py-0.5 rounded-md border border-teal-500/20"
+              className="inline-flex items-center gap-1 font-semibold text-teal-800 dark:text-teal-400 hover:text-teal-900 dark:hover:text-teal-300 underline decoration-teal-500/40 hover:decoration-teal-400 transition-colors bg-teal-500/10 px-2 py-0.5 rounded-md border border-teal-500/20"
             >
               <span>{malNumber}</span>
-              <ExternalLink className="w-3 h-3 text-teal-400" />
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
             </a>
           );
         }
