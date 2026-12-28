@@ -212,6 +212,7 @@ describe('Medication Reference Store', () => {
     let remoteVersion = '1785409094';
 
     const store = createFormularyStore({
+      now: () => 1785409095_000 + 60_000,
       versionUrl: 'https://example.test/version.csv',
       dataUrl: 'https://example.test/data.csv',
       isOnline: () => true,
@@ -550,6 +551,39 @@ describe('Medication Reference Store', () => {
 
       remote.dataFails = false;
       expect((await store.checkForUpdate()).hasUpdate).toBe(true);
+    });
+
+    describe('when CSV row order differs from ID order', () => {
+      const UNSORTED_CSV = `Generic Name,MDC
+"Aciclovir 200mg","J05AB01"
+"Amlodipine 5mg","C08CA01"`;
+
+      it('confirms unchanged data with a single recheck', async () => {
+        const { remote, store } = setup(UNSORTED_CSV);
+        await store.loadOnBoot();
+
+        for (let i = 0; i < 3; i++) {
+          remote.now += 15 * MINUTE;
+          expect((await store.checkForUpdate()).hasUpdate).toBe(false);
+        }
+        expect(remote.dataFetches).toBe(2);
+        const boot = await store.loadOnBoot();
+        expect(boot.status === 'ready' && boot.versionInfo?.dataConfirmed).toBe(true);
+      });
+
+      it('holds a recent version bump as stale, then accepts identical data once the CDN has settled', async () => {
+        const { remote, store } = setup(UNSORTED_CSV);
+        await store.loadOnBoot();
+
+        const bumped = 1785409200;
+        remote.now = bumped * 1000 + MINUTE;
+        expect((await store.applyUpdate(String(bumped))).status).toBe('stale-cdn');
+
+        remote.now = bumped * 1000 + 15 * MINUTE;
+        const applied = await store.applyUpdate(String(bumped));
+        expect(applied.status).toBe('updated');
+        expect(applied.status === 'updated' && applied.versionInfo.version).toBe(String(bumped));
+      });
     });
 
     it('repairs installs saved before rechecking existed', async () => {

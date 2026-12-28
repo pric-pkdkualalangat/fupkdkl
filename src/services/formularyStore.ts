@@ -252,6 +252,12 @@ function isRemoteVersionNewer(
   return cleanRemote.localeCompare(cleanLocal, undefined, { numeric: true }) > 0;
 }
 
+/** True when a UNIX-timestamp version was published long enough ago for the CDN to have caught up. */
+function isVersionSettled(version: string, nowMs: number): boolean {
+  const publishedMs = Number(version) * 1000;
+  return publishedMs >= 1e12 && nowMs - publishedMs >= CDN_SETTLE_MS;
+}
+
 function readRowField(row: Record<string, string>, keys: string[]): string {
   const lowerMap = new Map<string, string>();
   for (const [rawKey, value] of Object.entries(row)) {
@@ -330,8 +336,10 @@ function parseMedicationsCSV(csvText: string): Medication[] {
 
 function computeMedicationsHash(medications: Medication[]): string {
   if (medications.length === 0) return '0';
+  // IndexedDB returns records in ID order, not CSV order, so hash in one fixed order
+  const sorted = [...medications].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   let hash = 0x811c9dc5;
-  for (const med of medications) {
+  for (const med of sorted) {
     const serialized = [
       med.name,
       med.malBrands,
@@ -484,7 +492,12 @@ export function createFormularyStore(
           snapshot.medications.length > 0 &&
           !isPlaceholderVersion(snapshot.versionInfo?.version);
 
-        if (hasCommittedBaseline && newContentHash === computeMedicationsHash(snapshot.medications)) {
+        // Once the CDN has settled, identical data means the version changed without a drug edit
+        if (
+          hasCommittedBaseline &&
+          !isVersionSettled(targetVersion, now()) &&
+          newContentHash === computeMedicationsHash(snapshot.medications)
+        ) {
           return { status: 'stale-cdn', remoteVersion: targetVersion };
         }
 

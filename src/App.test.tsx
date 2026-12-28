@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import App from './App';
 import { clearFormularyStore, seedFormularyStore } from './services/formularyStore';
 import { Medication } from './types/formulary';
@@ -63,7 +63,11 @@ describe('Formulari App integration', () => {
     localStorage.setItem('fupkdkl_tour_completed', 'true');
     vi.restoreAllMocks();
     // Never reach the live Google Sheet: a late reply would set state after teardown
-    global.fetch = vi.fn().mockRejectedValue(new Error('network disabled in tests'));
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network disabled in tests')));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('renders application title, handles disclaimer acceptance, search, filter, and theme toggle', async () => {
@@ -259,12 +263,13 @@ describe('Formulari App integration', () => {
       { version: '1785409094', lastChecked: 1000 }
     );
 
+    const justPublished = Math.floor(Date.now() / 1000);
     let serveFresh = false;
     global.fetch = vi.fn().mockImplementation((url: string) => {
       const target = String(url);
       if (target.includes('gid=411569782')) {
         return Promise.resolve(
-          new Response('data_version,1785409095', {
+          new Response(`data_version,${justPublished}`, {
             status: 200,
             headers: { 'content-type': 'text/csv' },
           })
