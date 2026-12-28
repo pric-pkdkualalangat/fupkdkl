@@ -27,6 +27,14 @@ Palmedex's offline formulary lifecycle was fragmented across four shallow module
    - Commit both `medications` and `VersionInfo` metadata inside one read-write IndexedDB transaction across `[medications, metadata]`.
    - Derive each `Medication.id` deterministically from `mdc` and `name`, appending an occurrence suffix only when `(mdc, name)` pairs collide.
 
+5. **Recheck of Saved Data (added 2026-12-28)**:
+   - A first load has no baseline to compare against, so it can save a stale CSV under the current version. Every commit is therefore unconfirmed until rechecked.
+   - Once 10 minutes have passed since the commit, `checkForUpdate` downloads the formulary again when versions match. Different data raises the normal Prompt-First Update; identical data sets `dataConfirmed` and stops further rechecks. Existing installs have no `dataConfirmed` flag, so they are rechecked once too.
+
+6. **Order-Independent Hash and Settled Versions (added 2026-12-28)**:
+   - IndexedDB returns records in `id` order, not CSV row order, so `contentHash` is computed over records sorted by `id`. Previously, unchanged multi-row data never matched and the `stale-cdn` guard did not trigger.
+   - `stale-cdn` applies only while the version timestamp is under 10 minutes old. After that, identical data means the version changed without a drug edit, so the new version is saved and the prompt closes.
+
 ## Consequences
 
 - Prevents false-positive "Formulary updated" state and lost update opportunities when Google Sheets CDN serves cached formulary CSV after `version` `B1` advances.
