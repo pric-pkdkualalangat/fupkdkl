@@ -16,6 +16,9 @@ const STORE_MEDICATIONS = 'medications';
 const STORE_META = 'meta';
 const META_KEY_VERSION = 'version_info';
 
+/** How long after a save to wait before trusting the CDN to serve the current CSV. */
+const CDN_SETTLE_MS = 10 * 60 * 1000;
+
 interface FormularyDBSchema {
   medications: {
     key: string;
@@ -33,6 +36,7 @@ export interface FormularyStoreOptions {
   dataUrl?: string;
   fetchFn?: typeof fetch;
   isOnline?: () => boolean;
+  now?: () => number;
 }
 
 export type ColdBootResult =
@@ -118,6 +122,22 @@ async function commitAtomically(
     await metaStore.delete(META_KEY_VERSION);
   }
   await donePromise;
+}
+
+/** Marks the saved data as confirmed, unless another commit has replaced it meanwhile. */
+async function markDataConfirmed(checked: VersionInfo): Promise<void> {
+  const db = await getDB();
+  const tx = db.transaction(STORE_META, 'readwrite');
+  const current = (await tx.store.get(META_KEY_VERSION))?.value;
+  if (
+    current &&
+    current.version === checked.version &&
+    current.contentHash === checked.contentHash &&
+    current.lastChecked === checked.lastChecked
+  ) {
+    await tx.store.put({ key: META_KEY_VERSION, value: { ...current, dataConfirmed: true } });
+  }
+  await tx.done;
 }
 
 /** Seeds IndexedDB directly with a test/bootstrap snapshot inside one atomic transaction. */
@@ -230,6 +250,12 @@ function isRemoteVersionNewer(
   }
 
   return cleanRemote.localeCompare(cleanLocal, undefined, { numeric: true }) > 0;
+}
+
+/** True when a UNIX-timestamp version was published long enough ago for the CDN to have caught up. */
+function isVersionSettled(version: string, nowMs: number): boolean {
+  const publishedMs = Number(version) * 1000;
+  return publishedMs >= 1e12 && nowMs - publishedMs >= CDN_SETTLE_MS;
 }
 
 function readRowField(row: Record<string, string>, keys: string[]): string {
@@ -366,8 +392,10 @@ function validateAndParseMedicationsCSV(csvText: string): ParsedMedicationsResul
 
 function computeMedicationsHash(medications: Medication[]): string {
   if (medications.length === 0) return '0';
+  // IndexedDB returns records in ID order, not CSV order, so hash in one fixed order
+  const sorted = [...medications].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   let hash = 0x811c9dc5;
-  for (const med of medications) {
+  for (const med of sorted) {
     const serialized = [
       med.name,
       med.malBrands,
@@ -405,6 +433,7 @@ export function createFormularyStore(
     dataUrl = DEFAULT_DATA_URL,
     fetchFn = (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init),
     isOnline = () => navigator.onLine,
+    now = () => Date.now(),
   } = options;
 
   async function resolveTargetVersion(fallbackVersion: string): Promise<string> {
@@ -414,6 +443,32 @@ export function createFormularyStore(
     } catch {
       return fallbackVersion;
     }
+  }
+
+  /**
+   * Detects data that a lagging CDN served under the current version number.
+   * Waits for the CDN to settle so a stale edge cannot offer older data, then
+   * compares once; matching data is confirmed and never downloaded again.
+   */
+  async function hasStaleSavedData(
+    medications: Medication[],
+    versionInfo: VersionInfo
+  ): Promise<boolean> {
+    if (versionInfo.dataConfirmed) return false;
+    const elapsed = now() - versionInfo.lastChecked;
+    if (elapsed >= 0 && elapsed < CDN_SETTLE_MS) return false;
+
+    try {
+      const remote = validateAndParseMedicationsCSV(await fetchCsvText(dataUrl, fetchFn));
+      if (remote.error || remote.medications.length === 0) return false;
+      if (computeMedicationsHash(remote.medications) !== computeMedicationsHash(medications)) {
+        return true;
+      }
+      await markDataConfirmed(versionInfo);
+    } catch {
+      // Left unconfirmed, so the next check retries
+    }
+    return false;
   }
 
   return {
@@ -441,7 +496,7 @@ export function createFormularyStore(
         const versionInfo: VersionInfo = {
           version: targetVersion,
           contentHash: computeMedicationsHash(medications),
-          lastChecked: Date.now(),
+          lastChecked: now(),
         };
         await commitAtomically(medications, versionInfo);
         return { status: 'ready', source: 'remote', medications, versionInfo };
@@ -456,7 +511,7 @@ export function createFormularyStore(
       }
 
       try {
-        const [{ versionInfo }, versionCsv] = await Promise.all([
+        const [{ medications, versionInfo }, versionCsv] = await Promise.all([
           readLocalSnapshot(),
           fetchCsvText(versionUrl, fetchFn),
         ]);
@@ -464,8 +519,12 @@ export function createFormularyStore(
         if (!remoteVersion) {
           return { hasUpdate: false, remoteVersion: null, isOffline: false, error: true };
         }
+        const hasUpdate =
+          isRemoteVersionNewer(versionInfo?.version ?? null, remoteVersion) ||
+          (versionInfo?.version === remoteVersion &&
+            (await hasStaleSavedData(medications, versionInfo)));
         return {
-          hasUpdate: isRemoteVersionNewer(versionInfo?.version ?? null, remoteVersion),
+          hasUpdate,
           remoteVersion,
           isOffline: false,
           error: false,
@@ -498,14 +557,19 @@ export function createFormularyStore(
           snapshot.medications.length > 0 &&
           !isPlaceholderVersion(snapshot.versionInfo?.version);
 
-        if (hasCommittedBaseline && newContentHash === computeMedicationsHash(snapshot.medications)) {
+        // Once the CDN has settled, identical data means the version changed without a drug edit
+        if (
+          hasCommittedBaseline &&
+          !isVersionSettled(targetVersion, now()) &&
+          newContentHash === computeMedicationsHash(snapshot.medications)
+        ) {
           return { status: 'stale-cdn', remoteVersion: targetVersion };
         }
 
         const versionInfo: VersionInfo = {
           version: targetVersion,
           contentHash: newContentHash,
-          lastChecked: Date.now(),
+          lastChecked: now(),
         };
         await commitAtomically(medications, versionInfo);
         return { status: 'updated', medications, versionInfo };

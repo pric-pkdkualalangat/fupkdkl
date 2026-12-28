@@ -279,6 +279,8 @@ describe('useFormularyData hook', () => {
   });
 
   it('keeps prompt open with isStaleCdn and suppresses toast when CDN serves cached CSV, then succeeds on retry', async () => {
+    // Just published, so the CDN may still be lagging
+    const newVersion = String(Math.floor(Date.now() / 1000));
     let remoteVersion = '1787036813';
     let serveUpdatedCsv = false;
 
@@ -303,7 +305,7 @@ describe('useFormularyData hook', () => {
     const { result } = renderHook(() => useFormularyData());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    remoteVersion = '1787036814';
+    remoteVersion = newVersion;
     await act(async () => {
       await result.current.refreshData();
     });
@@ -335,7 +337,7 @@ describe('useFormularyData hook', () => {
     expect(result.current.isStaleCdn).toBe(false);
     expect(result.current.isSuccessToastVisible).toBe(true);
     expect(result.current.medications).toHaveLength(2);
-    expect(result.current.versionInfo?.version).toBe('1787036814');
+    expect(result.current.versionInfo?.version).toBe(newVersion);
   });
 
   it('does not recreate polling interval across updates and cleans up toast timer on unmount', async () => {
