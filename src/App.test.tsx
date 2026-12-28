@@ -62,6 +62,8 @@ describe('Formulari App integration', () => {
     localStorage.clear();
     localStorage.setItem('fupkdkl_tour_completed', 'true');
     vi.restoreAllMocks();
+    // Never reach the live Google Sheet: a late reply would set state after teardown
+    global.fetch = vi.fn().mockRejectedValue(new Error('network disabled in tests'));
   });
 
   it('renders application title, handles disclaimer acceptance, search, filter, and theme toggle', async () => {

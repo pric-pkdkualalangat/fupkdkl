@@ -21,6 +21,8 @@ export interface VersionInfo {
   version: string;
   contentHash?: string;
   lastChecked: number;
+  /** True once a recheck after the CDN settled found the same data. */
+  dataConfirmed?: boolean;
 }
 
 export type FilterCategory = 'ALL' | 'QUOTA_ONLY';

@@ -471,4 +471,91 @@ describe('Medication Reference Store', () => {
     expect(rolledBack.medications[0].name).toBe('Amlodipine 5mg');
     expect(rolledBack.versionInfo?.version).toBe('1785409094');
   });
+
+  describe('rechecking data saved while the CDN may have been lagging', () => {
+    const VERSION = '1785409094';
+    const STALE_CSV = 'Generic Name,Dosage\n"Amlodipine 5mg","5mg daily"';
+    const FRESH_CSV = 'Generic Name,Dosage\n"Amlodipine 5mg","10mg daily"';
+    const MINUTE = 60 * 1000;
+
+    function setup(initialCsv: string) {
+      const remote = { csv: initialCsv, dataFails: false, dataFetches: 0, now: 1_000_000_000 };
+      const store = createFormularyStore({
+        versionUrl: 'https://example.test/version.csv',
+        dataUrl: 'https://example.test/data.csv',
+        isOnline: () => true,
+        now: () => remote.now,
+        fetchFn: async (input) => {
+          if (String(input).includes('version.csv')) return csvResponse(`data_version,${VERSION}`);
+          remote.dataFetches += 1;
+          if (remote.dataFails) return new Response('Server Error', { status: 503 });
+          return csvResponse(remote.csv);
+        },
+      });
+      return { remote, store };
+    }
+
+    it('offers the fresh data when first load saved a stale CSV under the current version', async () => {
+      const { remote, store } = setup(STALE_CSV);
+      await store.loadOnBoot();
+
+      remote.csv = FRESH_CSV;
+      remote.now += 15 * MINUTE;
+      const check = await store.checkForUpdate();
+      expect(check).toEqual({
+        hasUpdate: true,
+        remoteVersion: VERSION,
+        isOffline: false,
+        error: false,
+      });
+
+      const applied = await store.applyUpdate(check.remoteVersion);
+      expect(applied.status).toBe('updated');
+      if (applied.status !== 'updated') return;
+      expect(applied.medications[0].dosage).toBe('10mg daily');
+
+      remote.now += 15 * MINUTE;
+      expect((await store.checkForUpdate()).hasUpdate).toBe(false);
+    });
+
+    it('waits for the CDN to settle, then confirms matching data only once', async () => {
+      const { remote, store } = setup(FRESH_CSV);
+      await store.loadOnBoot();
+      expect(remote.dataFetches).toBe(1);
+
+      // A lagging edge must not offer older data over a fresh first load
+      remote.csv = STALE_CSV;
+      remote.now += MINUTE;
+      expect((await store.checkForUpdate()).hasUpdate).toBe(false);
+      expect(remote.dataFetches).toBe(1);
+
+      remote.csv = FRESH_CSV;
+      remote.now += 15 * MINUTE;
+      expect((await store.checkForUpdate()).hasUpdate).toBe(false);
+      expect(remote.dataFetches).toBe(2);
+
+      remote.now += 15 * MINUTE;
+      expect((await store.checkForUpdate()).hasUpdate).toBe(false);
+      expect(remote.dataFetches).toBe(2);
+    });
+
+    it('retries on the next check when the recheck fetch fails', async () => {
+      const { remote, store } = setup(STALE_CSV);
+      await store.loadOnBoot();
+
+      remote.csv = FRESH_CSV;
+      remote.dataFails = true;
+      remote.now += 15 * MINUTE;
+      expect(await store.checkForUpdate()).toMatchObject({ hasUpdate: false, error: false });
+
+      remote.dataFails = false;
+      expect((await store.checkForUpdate()).hasUpdate).toBe(true);
+    });
+
+    it('repairs installs saved before rechecking existed', async () => {
+      await seedFormularyStore([SAMPLE_MED], { version: VERSION, lastChecked: 1000 });
+      const { store } = setup(FRESH_CSV);
+      expect((await store.checkForUpdate()).hasUpdate).toBe(true);
+    });
+  });
 });
