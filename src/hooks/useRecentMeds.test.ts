@@ -76,6 +76,25 @@ describe('useRecentMeds hook', () => {
     expect(result.current.recentMeds[0].isQuota).toBe(true);
   });
 
+  it('drops delisted IDs when adding so they cannot push out drugs still listed', () => {
+    localStorage.setItem(
+      'formulary_recent_meds',
+      JSON.stringify(['gone-1', 'gone-2', 'gone-3', 'gone-4', 'med-a'])
+    );
+    const listed = [makeMed('med-a', 'Drug A'), makeMed('med-b', 'Drug B')];
+    const { result } = renderHook(() => useRecentMeds(listed));
+
+    act(() => {
+      result.current.addRecentMed(listed[1]);
+    });
+
+    expect(result.current.recentMeds.map((m) => m.id)).toEqual(['med-b', 'med-a']);
+    expect(JSON.parse(localStorage.getItem('formulary_recent_meds') || '[]')).toEqual([
+      'med-b',
+      'med-a',
+    ]);
+  });
+
   it('migrates legacy full Medication objects in localStorage to ID strings once', () => {
     localStorage.setItem(
       'formulary_recent_meds',

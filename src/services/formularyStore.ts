@@ -304,11 +304,13 @@ function validateAndParseMedicationsCSV(csvText: string): ParsedMedicationsResul
     };
   }
 
+  // Google Sheets exports an unticked checkbox as FALSE, even in otherwise empty rows
   const nonEmptyRows = parsed.data.filter(
     (row) =>
       row &&
       Object.values(row).some(
-        (value) => typeof value === 'string' && value.trim() !== ''
+        (value) =>
+          typeof value === 'string' && !['', 'false'].includes(value.trim().toLowerCase())
       )
   );
   if (nonEmptyRows.length === 0) {
@@ -317,12 +319,12 @@ function validateAndParseMedicationsCSV(csvText: string): ParsedMedicationsResul
 
   const seenPairs = new Map<string, number>();
   const medications: Medication[] = [];
-  let malformedCount = 0;
+  let unnamedCount = 0;
 
   for (const row of nonEmptyRows) {
     const name = readRowField(row, [...NAME_HEADER_ALIASES]);
     if (!name) {
-      malformedCount += 1;
+      unnamedCount += 1;
       continue;
     }
 
@@ -353,15 +355,10 @@ function validateAndParseMedicationsCSV(csvText: string): ParsedMedicationsResul
     });
   }
 
-  if (medications.length === 0) {
-    return { medications: [], error: 'Parsed CSV returned 0 valid medication records' };
-  }
-
-  if (malformedCount / nonEmptyRows.length > 0.5) {
-    return {
-      medications: [],
-      error: 'CSV dataset appears corrupted: more than half of rows are missing medication names',
-    };
+  // Reject the whole dataset rather than let a drug disappear without warning
+  if (unnamedCount > 0) {
+    const rows = unnamedCount === 1 ? '1 row is' : `${unnamedCount} rows are`;
+    return { medications: [], error: `${rows} missing a medication name in the dataset` };
   }
 
   return { medications };

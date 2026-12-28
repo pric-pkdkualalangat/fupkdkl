@@ -107,13 +107,17 @@ export function useRecentMeds(medications: Medication[] = []) {
     const id = medication.id?.trim();
     if (!id) return;
 
+    // Drop delisted IDs so they cannot take up slots
+    const listedIds = new Set(medications.map((m) => m.id));
     setRecentIds((prev) => {
-      const filtered = prev.filter((existingId) => existingId !== id);
+      const filtered = prev.filter(
+        (existingId) => existingId !== id && listedIds.has(existingId)
+      );
       const updated = [id, ...filtered].slice(0, MAX_RECENT_MEDS);
       persistRecentIds(updated);
       return updated;
     });
-  }, []);
+  }, [medications]);
 
   const clearRecentMeds = useCallback(() => {
     setRecentIds([]);
