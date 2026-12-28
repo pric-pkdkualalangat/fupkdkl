@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   X,
   ShieldAlert,
@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Medication } from '../types/formulary';
+import { ClinicalText } from './ClinicalText';
 import { Quest3Link } from './Quest3Link';
 import { isNoneRestriction } from '../utils/restrictionUtils';
 import {
@@ -34,6 +35,7 @@ export function MedicationDetailDialog({
   onClose,
 }: MedicationDetailDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -92,6 +94,111 @@ export function MedicationDetailDialog({
     precautions,
     prescribingRestrictions,
   } = medication;
+
+  const hasNoRestriction =
+    Boolean(prescribingRestrictions) && !isQuota && isNoneRestriction(prescribingRestrictions);
+
+  const sections: DetailSection[] = [];
+  if (prescribingRestrictions && !hasNoRestriction) {
+    sections.push({
+      id: 'restrictions',
+      link: 'Restrictions',
+      title: 'Prescribing Restrictions / Quota Control',
+      icon: <ShieldAlert className="size-4 text-amber-500" aria-hidden="true" />,
+      tone: 'warning',
+      content: <ClinicalText text={prescribingRestrictions} tone="warning" />,
+    });
+  }
+  if (indications) {
+    sections.push({
+      id: 'indications',
+      link: 'Indications',
+      title: 'Clinical Indications',
+      icon: <Stethoscope className="size-4 text-brand-500" aria-hidden="true" />,
+      content: <ClinicalText text={indications} />,
+    });
+  }
+  if (dosage) {
+    sections.push({
+      id: 'dosage',
+      link: 'Dosage',
+      title: 'Dosage & Administration',
+      icon: <Activity className="size-4 text-emerald-500" aria-hidden="true" />,
+      content: <ClinicalText text={dosage} dosage />,
+    });
+  }
+  if (contraindications) {
+    sections.push({
+      id: 'contraindications',
+      link: 'Contraindications',
+      title: 'Contraindications',
+      icon: <X className="size-4 text-red-500" aria-hidden="true" />,
+      content: <ClinicalText text={contraindications} sentences />,
+    });
+  }
+  if (precautions) {
+    sections.push({
+      id: 'precautions',
+      link: 'Precautions',
+      title: 'Precautions',
+      icon: <CheckCircle2 className="size-4 text-purple-500" aria-hidden="true" />,
+      content: <ClinicalText text={precautions} sentences />,
+    });
+  }
+  if (interactions) {
+    sections.push({
+      id: 'interactions',
+      link: 'Interactions',
+      title: 'Drug Interactions',
+      icon: <Info className="size-4 text-sky-500" aria-hidden="true" />,
+      content: <ClinicalText text={interactions} sentences />,
+    });
+  }
+  if (adverseReaction) {
+    sections.push({
+      id: 'adverse-reactions',
+      link: 'Adverse reactions',
+      title: 'Adverse Reactions',
+      icon: <AlertTriangle className="size-4 text-rose-500" aria-hidden="true" />,
+      content: <ClinicalText text={adverseReaction} sentences />,
+    });
+  }
+  if (isAntibioticMedication(medication)) {
+    sections.push({
+      id: 'antibiotic-guideline',
+      link: 'NAG',
+      title: 'National Antibiotic Guideline (NAG)',
+      icon: <ShieldCheck className="size-4 text-emerald-500" aria-hidden="true" />,
+      content: <AntibioticGuideline medication={medication} />,
+    });
+  }
+  sections.push({
+    id: 'registration',
+    link: 'MAL / Brands',
+    title: 'MAL Registration & Brands',
+    icon: <FileText className="size-4 text-brand-500" aria-hidden="true" />,
+    content: (
+      <div className="space-y-3 text-sm">
+        <Quest3Link malString={malBrands} />
+        <dl className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-200 dark:border-slate-700/40">
+          <div>
+            <dt className="text-slate-600 dark:text-slate-400">NEML Status</dt>
+            <dd className="font-semibold">{neml || 'N/A'}</dd>
+          </div>
+          <div>
+            <dt className="text-slate-600 dark:text-slate-400">Method of Purchase</dt>
+            <dd className="font-semibold">{methodOfPurchase || 'N/A'}</dd>
+          </div>
+        </dl>
+      </div>
+    ),
+  });
+
+  const jumpTo = (id: string) => {
+    const heading = contentRef.current?.querySelector<HTMLElement>(`#medication-${id}`);
+    heading?.scrollIntoView({ block: 'start' });
+    heading?.focus({ preventScroll: true });
+  };
 
   return (
     <dialog
@@ -152,147 +259,43 @@ export function MedicationDetailDialog({
         </button>
       </div>
 
+      {/* Jump links stay visible because only the content below scrolls */}
+      <nav
+        aria-label="Jump to section"
+        className="shrink-0 overflow-x-auto border-b border-slate-200 dark:border-slate-800"
+      >
+        <ul className="flex w-max gap-1 px-3">
+          {sections.map((section) => (
+            <li key={section.id}>
+              <button
+                type="button"
+                onClick={() => jumpTo(section.id)}
+                className="min-h-[44px] px-2.5 text-sm font-semibold whitespace-nowrap text-brand-700 dark:text-brand-300 hover:text-brand-800 dark:hover:text-brand-200 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 cursor-pointer"
+              >
+                {section.link}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
       {/* Scrollable Content Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 text-sm" data-tour="medication-detail-content">
-        {/* MAL Registration & Metadata */}
-        <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-xl p-4 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1.5">
-              <FileText className="size-4 text-brand-500" />
-              MAL Registration No. / Commercial Brands:
+      <div
+        ref={contentRef}
+        className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-6"
+        data-tour="medication-detail-content"
+      >
+        {hasNoRestriction && (
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Prescribing restrictions:{' '}
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {prescribingRestrictions}
             </span>
-            <Quest3Link malString={malBrands} />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-700/40 text-xs">
-            <div>
-              <span className="text-slate-500 dark:text-slate-400">NEML Status: </span>
-              <span className="text-slate-800 dark:text-slate-200 font-semibold">{neml || 'N/A'}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 dark:text-slate-400">Method of Purchase: </span>
-              <span className="text-slate-800 dark:text-slate-200 font-semibold">{methodOfPurchase || 'N/A'}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* NAG Section C Guideline Recommendation (if antibiotic/anti-infective) */}
-        {(() => {
-          if (!isAntibioticMedication(medication)) return null;
-          const pathways = getRelatedNagPathways(medication);
-
-          return (
-            <div className="bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/30 rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="size-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">
-                    National Antibiotic Guideline (NAG)
-                  </span>
-                </div>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30">
-                  Section C: Primary Care
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                This formulation is governed by the Ministry of Health Malaysia (MOH) National Antimicrobial Guideline for primary care outpatient infection management.
-              </p>
-
-              {/* Pathway badges */}
-              <div className="space-y-1.5 pt-0.5">
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-                  Relevant Primary Care Clinical Pathways:
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {pathways.map((p) => (
-                    <span
-                      key={p.code}
-                      title={p.description}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-xs"
-                    >
-                      <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{p.code}:</strong>
-                      <span>{p.title}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* External CTA to MOH Google Sites Section C */}
-              <div className="pt-1">
-                <a
-                  href={MOH_NAG_SECTION_C_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Open MOH Section C Clinical Pathways in Primary Care Guideline"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-95 cursor-pointer"
-                >
-                  <BookOpen className="size-4" />
-                  <span>Open MOH Section C Clinical Pathways</span>
-                  <ExternalLink className="size-3.5 ml-0.5 opacity-90" />
-                </a>
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* 7 Conditional Clinical Detail Sections */}
-
-        {indications && (
-          <Section title="Clinical Indications" icon={<Stethoscope className="size-4 text-brand-500" />}>
-            <p className="text-slate-800 dark:text-slate-200 text-pretty leading-relaxed">{indications}</p>
-          </Section>
+          </p>
         )}
-
-        {dosage && (
-          <Section title="Dosage & Administration" icon={<Activity className="size-4 text-emerald-500" />}>
-            <p className="text-slate-800 dark:text-slate-200 text-pretty leading-relaxed whitespace-pre-line">{dosage}</p>
-          </Section>
-        )}
-
-        {prescribingRestrictions && (
-          <div className="space-y-1.5">
-            {isQuota || !isNoneRestriction(prescribingRestrictions) ? (
-              <>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                  <ShieldAlert className="size-4 text-amber-500" />
-                  Prescribing Restrictions / Quota Control
-                </h3>
-                <div className="bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-xl p-3.5">
-                  <p className="text-amber-900 dark:text-amber-200 text-pretty leading-relaxed font-medium">{prescribingRestrictions}</p>
-                </div>
-              </>
-            ) : (
-              <Section title="Prescribing Restrictions" icon={<Info className="size-4 text-slate-400" />}>
-                <p className="text-slate-800 dark:text-slate-200 text-pretty leading-relaxed">{prescribingRestrictions}</p>
-              </Section>
-            )}
-          </div>
-        )}
-
-        {adverseReaction && (
-          <Section title="Adverse Reactions" icon={<AlertTriangle className="size-4 text-rose-500" />}>
-            <p className="text-slate-800 dark:text-slate-200 text-pretty leading-relaxed">{adverseReaction}</p>
-          </Section>
-        )}
-
-        {contraindications && (
-          <Section title="Contraindications" icon={<X className="size-4 text-red-500" />}>
-            <p className="text-slate-800 dark:text-slate-200 text-pretty leading-relaxed">{contraindications}</p>
-          </Section>
-        )}
-
-        {interactions && (
-          <Section title="Drug Interactions" icon={<Info className="size-4 text-sky-500" />}>
-            <p className="text-slate-800 dark:text-slate-200 text-pretty leading-relaxed">{interactions}</p>
-          </Section>
-        )}
-
-        {precautions && (
-          <Section title="Precautions" icon={<CheckCircle2 className="size-4 text-purple-500" />}>
-            <p className="text-slate-800 dark:text-slate-200 text-pretty leading-relaxed">{precautions}</p>
-          </Section>
-        )}
+        {sections.map((section) => (
+          <Section key={section.id} {...section} />
+        ))}
       </div>
 
       {/* Footer */}
@@ -309,24 +312,70 @@ export function MedicationDetailDialog({
   );
 }
 
-function Section({
-  title,
-  icon,
-  children,
-}: {
+interface DetailSection {
+  id: string;
+  /** Short name used in the jump links. */
+  link: string;
   title: string;
-  icon: React.ReactNode;
-  children: React.ReactNode;
-}) {
+  icon: ReactNode;
+  tone?: 'warning';
+  content: ReactNode;
+}
+
+function Section({ id, title, icon, tone, content }: DetailSection) {
+  const headingId = `medication-${id}`;
   return (
-    <div className="space-y-1.5">
-      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+    <section aria-labelledby={headingId} className="space-y-2">
+      <h3
+        id={headingId}
+        tabIndex={-1}
+        className={`scroll-mt-4 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 focus:outline-none ${
+          tone ? 'text-amber-700 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'
+        }`}
+      >
         {icon}
         {title}
       </h3>
-      <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/40 rounded-xl p-3.5">
-        {children}
+      <div
+        className={`border rounded-xl p-4 ${
+          tone
+            ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/50'
+            : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700/40'
+        }`}
+      >
+        {content}
       </div>
+    </section>
+  );
+}
+
+function AntibioticGuideline({ medication }: { medication: Medication }) {
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="font-semibold">Section C: Primary Care</p>
+      <ul className="flex flex-wrap gap-1.5">
+        {getRelatedNagPathways(medication).map((pathway) => (
+          <li
+            key={pathway.code}
+            title={pathway.description}
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+          >
+            <strong className="text-emerald-700 dark:text-emerald-400">{pathway.code}:</strong>{' '}
+            <span>{pathway.title}</span>
+          </li>
+        ))}
+      </ul>
+      <a
+        href={MOH_NAG_SECTION_C_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Open MOH Section C Clinical Pathways in Primary Care Guideline"
+        className="inline-flex items-center gap-1.5 min-h-[44px] font-semibold text-emerald-700 dark:text-emerald-400 underline underline-offset-4"
+      >
+        <BookOpen className="size-4" aria-hidden="true" />
+        Open MOH Section C Clinical Pathways
+        <ExternalLink className="size-3.5" aria-hidden="true" />
+      </a>
     </div>
   );
 }
