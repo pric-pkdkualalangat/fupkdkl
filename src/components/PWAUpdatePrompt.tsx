@@ -1,47 +1,17 @@
-import { useEffect } from 'react';
-import { useRegisterSW } from 'virtual:pwa-register/react';
 import { Sparkles, RefreshCw, X } from 'lucide-react';
 
-export function PWAUpdatePrompt() {
-  const {
-    needRefresh: [needRefresh, setNeedRefresh],
-    updateServiceWorker,
-  } = useRegisterSW({
-    onRegisteredSW(_swUrl, registration) {
-      if (!registration) return;
+export interface PWAUpdatePromptProps {
+  isVisible: boolean;
+  onUpdate: () => void;
+  onDismiss: () => void;
+}
 
-      // Periodically check for Service Worker build updates every 30 minutes
-      setInterval(() => {
-        registration.update();
-      }, 30 * 60 * 1000);
-
-      // Check for SW build update whenever tab regains focus
-      const handleFocus = () => {
-        if (navigator.onLine) {
-          registration.update();
-        }
-      };
-      window.addEventListener('focus', handleFocus);
-    },
-    onRegisterError(error) {
-      console.error('Service worker registration error:', error);
-    },
-  });
-
-  useEffect(() => {
-    // Expose update check globally for manual triggers
-    if (typeof window !== 'undefined') {
-      (window as unknown as { checkPWAUpdate?: () => void }).checkPWAUpdate = () => {
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.getRegistration().then((reg) => {
-            if (reg) reg.update();
-          });
-        }
-      };
-    }
-  }, []);
-
-  if (!needRefresh) return null;
+export function PWAUpdatePrompt({
+  isVisible,
+  onUpdate,
+  onDismiss,
+}: PWAUpdatePromptProps) {
+  if (!isVisible) return null;
 
   return (
     <div
@@ -66,7 +36,7 @@ export function PWAUpdatePrompt() {
 
         <button
           type="button"
-          onClick={() => setNeedRefresh(false)}
+          onClick={onDismiss}
           aria-label="Dismiss app update prompt"
           className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-all active:scale-90 shrink-0"
         >
@@ -77,14 +47,14 @@ export function PWAUpdatePrompt() {
       <div className="mt-3 flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
         <button
           type="button"
-          onClick={() => setNeedRefresh(false)}
+          onClick={onDismiss}
           className="px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium rounded-lg transition-all active:scale-95"
         >
           Later
         </button>
         <button
           type="button"
-          onClick={() => updateServiceWorker(true)}
+          onClick={onUpdate}
           className="flex items-center gap-1.5 px-4 py-1.5 bg-brand-500 hover:bg-brand-400 text-slate-950 font-bold text-xs rounded-xl shadow-md transition-all active:scale-95 cursor-pointer"
         >
           <RefreshCw className="size-3.5" />

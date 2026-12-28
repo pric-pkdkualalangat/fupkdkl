@@ -32,6 +32,7 @@ export interface SettingsDialogProps {
   onClose: () => void;
   versionInfo: VersionInfo | null;
   onCheckUpdate: () => Promise<CheckUpdateResult | void> | void;
+  onCheckAppUpdate?: () => Promise<void> | void;
   theme: Theme;
   onToggleTheme: () => void;
   orientationLock: {
@@ -50,6 +51,7 @@ export function SettingsDialog({
   onClose,
   versionInfo,
   onCheckUpdate,
+  onCheckAppUpdate,
   theme,
   onToggleTheme,
   orientationLock,
@@ -119,9 +121,12 @@ export function SettingsDialog({
     setCheckState('checking');
 
     try {
-      const globalCheck = (window as unknown as { checkPWAUpdate?: () => void }).checkPWAUpdate;
-      if (globalCheck) {
-        globalCheck();
+      if (onCheckAppUpdate) {
+        try {
+          await onCheckAppUpdate();
+        } catch {
+          // Do not block dataset version check if SW update check fails
+        }
       }
 
       const result = await onCheckUpdate();

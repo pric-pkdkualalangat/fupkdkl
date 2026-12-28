@@ -471,4 +471,67 @@ describe('Medication Reference Store', () => {
     expect(rolledBack.medications[0].name).toBe('Amlodipine 5mg');
     expect(rolledBack.versionInfo?.version).toBe('1785409094');
   });
+
+  it('validates CSV headers, skips blank names without Unknown Medication, rejects >50% malformed rows, and allows legitimate catalog shrinking (SEC-04)', async () => {
+    const cachedMeds: Medication[] = [
+      { ...SAMPLE_MED, id: 'med-1', name: 'Drug 1' },
+      { ...SAMPLE_MED, id: 'med-2', name: 'Drug 2' },
+      { ...SAMPLE_MED, id: 'med-3', name: 'Drug 3' },
+      { ...SAMPLE_MED, id: 'med-4', name: 'Drug 4' },
+      { ...SAMPLE_MED, id: 'med-5', name: 'Drug 5' },
+    ];
+    await seedFormularyStore(cachedMeds, { version: '1785409094', lastChecked: 1000 });
+
+    // 1. Missing required medication name column rejects update & preserves IndexedDB
+    const missingHeaderResult = await createFormularyStore({
+      versionUrl: 'https://example.test/version.csv',
+      dataUrl: 'https://example.test/data.csv',
+      isOnline: () => true,
+      fetchFn: async () => csvResponse('MDC Code,Clinical Indications\n"MDC001","Hypertension"'),
+    }).applyUpdate('1785409100');
+    expect(missingHeaderResult.status).toBe('error');
+    if (missingHeaderResult.status === 'error') {
+      expect(missingHeaderResult.error).toMatch(/missing a required medication name column/i);
+    }
+
+    // 2. Corrupted CSV where >50% of non-empty rows lack names rejects update
+    const corruptedCsv = `Generic Name,MDC Code,Clinical Indications
+"Amlodipine 5mg","MDC001","Hypertension"
+"","MDC002","Diabetes"
+"   ","MDC003","Asthma"`;
+    const corruptedResult = await createFormularyStore({
+      versionUrl: 'https://example.test/version.csv',
+      dataUrl: 'https://example.test/data.csv',
+      isOnline: () => true,
+      fetchFn: async () => csvResponse(corruptedCsv),
+    }).applyUpdate('1785409101');
+    expect(corruptedResult.status).toBe('error');
+    if (corruptedResult.status === 'error') {
+      expect(corruptedResult.error).toMatch(/more than half of rows/i);
+    }
+
+    // Verify cached 5 medications remain intact after both rejections
+    const stillCached = await createFormularyStore({ isOnline: () => false }).loadOnBoot();
+    expect(stillCached.status).toBe('ready');
+    if (stillCached.status === 'ready') {
+      expect(stillCached.medications).toHaveLength(5);
+    }
+
+    // 3. Legitimately smaller CSV (2 valid + 1 blank skipped -> 33% malformed) commits cleanly without 'Unknown Medication'
+    const smallerValidCsv = `Generic Name,MDC Code,Clinical Indications
+"Amlodipine 5mg","MDC001","Hypertension"
+"Metformin 500mg","MDC002","Diabetes"
+"","MDC003","Blank name skipped"`;
+    const shrunkResult = await createFormularyStore({
+      versionUrl: 'https://example.test/version.csv',
+      dataUrl: 'https://example.test/data.csv',
+      isOnline: () => true,
+      fetchFn: async () => csvResponse(smallerValidCsv),
+    }).applyUpdate('1785409102');
+    expect(shrunkResult.status).toBe('updated');
+    if (shrunkResult.status === 'updated') {
+      expect(shrunkResult.medications).toHaveLength(2);
+      expect(shrunkResult.medications.some((m) => m.name === 'Unknown Medication')).toBe(false);
+    }
+  });
 });

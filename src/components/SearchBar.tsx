@@ -89,7 +89,7 @@ export function SearchBar({
             >
               <kbd className="font-sans">⌘</kbd>
               <kbd>K</kbd>
-              <span className="text-slate-400 dark:text-slate-500">or</span>
+              <span className="text-slate-600 dark:text-slate-300">or</span>
               <kbd>/</kbd>
             </div>
           )}

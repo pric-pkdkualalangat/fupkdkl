@@ -4,6 +4,7 @@ import { useTheme } from './hooks/useTheme';
 import { useRecentMeds } from './hooks/useRecentMeds';
 import { useDisclaimer } from './hooks/useDisclaimer';
 import { usePWAInstall } from './hooks/usePWAInstall';
+import { usePWAUpdate } from './hooks/usePWAUpdate';
 import { useOrientationLock } from './hooks/useOrientationLock';
 import { useTour } from './hooks/useTour';
 import { FormularyQueryEngine } from './services/formularyQueryEngine';
@@ -37,7 +38,12 @@ function normalizeAppPath(pathname: string): AppRoute {
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const { hasAccepted, acceptDisclaimer } = useDisclaimer();
-  const { recentMeds, addRecentMed, clearRecentMeds } = useRecentMeds();
+  const {
+    needRefresh: isAppUpdateAvailable,
+    checkForAppUpdate,
+    applyAppUpdate,
+    dismissAppUpdate,
+  } = usePWAUpdate();
   const {
     isInstallable,
     isBannerVisible,
@@ -107,6 +113,8 @@ export default function App() {
     dismissSuccessToast,
     refreshData,
   } = useFormularyData();
+
+  const { recentMeds, addRecentMed, clearRecentMeds } = useRecentMeds(medications);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('ALL');
@@ -187,7 +195,11 @@ export default function App() {
   return (
     <div className="h-dvh max-h-dvh overflow-hidden flex flex-col pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-sans selection:bg-brand-500 selection:text-white transition-colors duration-200">
       {/* PWA App Shell Code Update Banner */}
-      <PWAUpdatePrompt />
+      <PWAUpdatePrompt
+        isVisible={isAppUpdateAvailable}
+        onUpdate={applyAppUpdate}
+        onDismiss={dismissAppUpdate}
+      />
 
       {/* Google Sheets Data Update Banner */}
       <DataUpdatePrompt
@@ -292,6 +304,7 @@ export default function App() {
           onClose={() => setIsSettingsOpen(false)}
           versionInfo={versionInfo}
           onCheckUpdate={refreshData}
+          onCheckAppUpdate={checkForAppUpdate}
           theme={theme}
           onToggleTheme={toggleTheme}
           orientationLock={{
